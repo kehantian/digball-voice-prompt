@@ -23,7 +23,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kehantian.digball
         PRODUCT_NAME: DigBall
-        INFOPLIST_KEY_CFBundleDisplayName: 挖球提示
+        INFOPLIST_KEY_CFBundleDisplayName: 挖球助手
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait

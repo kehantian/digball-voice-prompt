@@ -1,6 +1,7 @@
 import Combine
 
-/// The only business logic: interrupt whatever is playing, then speak the cue.
+/// The only business logic: interrupt whatever is playing, then play the cue.
+/// Fully synchronous: called on touch-down, so no async hops here.
 @MainActor
 final class CuePlayer: ObservableObject {
     @Published private(set) var lastSpoken: String?
@@ -10,7 +11,7 @@ final class CuePlayer: ObservableObject {
 
     func play(_ cue: Cue) {
         engine.stop()
-        engine.speak(cue.spokenText)
+        engine.play(cue)
         lastSpoken = cue.spokenText
     }
 }

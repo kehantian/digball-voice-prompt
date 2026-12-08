@@ -7,10 +7,12 @@ struct DigBallApp: App {
 
     @MainActor
     init() {
-        let uiTesting = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+        let process = ProcessInfo.processInfo
+        let uiTesting = process.arguments.contains("-uiTesting")
         isUITesting = uiTesting
         let engine: SpeechEngine
-        if uiTesting {
+        // Silent for UI tests and when hosting unit tests (no audio hardware needed on CI).
+        if uiTesting || process.environment["XCTestConfigurationFilePath"] != nil {
             engine = SilentSpeechEngine()
         } else {
             let system = SystemSpeechEngine()

@@ -41,10 +41,10 @@ struct ContentView: View {
     }
 
     private func cueButton(_ cue: Cue) -> some View {
-        Button {
-            tapCount += 1
-            player.play(cue)
-        } label: {
+        // Playback happens on touch-down (see CueGlassButtonStyle), so the release
+        // action is empty; assistive activation (VoiceOver etc.) plays via the
+        // accessibility action instead. Either way a press plays exactly once.
+        Button(action: {}) {
             Text(cue.title)
                 .font(.system(size: 64, weight: .bold, design: .rounded))
                 .minimumScaleFactor(0.5)
@@ -52,30 +52,30 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(.rect)
         }
-        .modifier(CueGlassStyle(tint: cue.tint))
+        .buttonStyle(CueGlassButtonStyle(tint: cue.tint) { press(cue) })
+        .accessibilityAction { press(cue) }
         .accessibilityIdentifier(cue.accessibilityID)
+    }
+
+    private func press(_ cue: Cue) {
+        player.play(cue)  // first: nothing may delay the sound
+        tapCount += 1
     }
 }
 
-/// Liquid Glass styling. Option A (default) is the system prominent glass
-/// button; flip `useGlassEffectFallback` to switch to option B.
-struct CueGlassStyle: ViewModifier {
-    static let useGlassEffectFallback = false
-    static let cornerRadius: CGFloat = 36
-
+/// Liquid Glass button that fires `onPress` the moment the finger goes down
+/// (`isPressed` turning true), not on release. `isPressed` only changes once
+/// per touch, so holding or dragging never repeats the cue.
+struct CueGlassButtonStyle: ButtonStyle {
     let tint: Color
+    let onPress: () -> Void
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if Self.useGlassEffectFallback {
-            content
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: Self.cornerRadius))
-        } else {
-            content
-                .buttonStyle(.glassProminent)
-                .tint(tint)
-                .buttonBorderShape(.roundedRectangle(radius: Self.cornerRadius))
-        }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white)
+            .glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: 36))
+            .onChange(of: configuration.isPressed) { _, isPressed in
+                if isPressed { onPress() }
+            }
     }
 }

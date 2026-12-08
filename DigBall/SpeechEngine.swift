@@ -3,14 +3,29 @@ import AVFoundation
 @MainActor
 protocol SpeechEngine: AnyObject {
     func stop()
-    func speak(_ text: String)
+    func play(_ cue: Cue)
 }
 
-/// Real engine: one long-lived AVSpeechSynthesizer with a zh-CN voice.
+/// Pure sample maths, unit-testable without audio hardware.
+enum PCM {
+    /// Number of leading samples whose magnitude is at or below `threshold`.
+    static func leadingSilenceCount(_ samples: [Float], threshold: Float = 0.005) -> Int {
+        samples.firstIndex { abs($0) > threshold } ?? samples.count
+    }
+}
+
+/// Real engine. Each cue is rendered once to PCM at launch and played from memory
+/// through an always-running AVAudioEngine; until a cue's buffer is ready (or if
+/// rendering failed) it falls back to live AVSpeechSynthesizer speech.
 @MainActor
 final class SystemSpeechEngine: SpeechEngine {
-    private let synthesizer = AVSpeechSynthesizer()
+    private let audioEngine = AVAudioEngine()
+    private let playerNode = AVAudioPlayerNode()
+    private let renderer = AVSpeechSynthesizer()  // only used for write(_:toBufferCallback:)
+    private let fallback = AVSpeechSynthesizer()  // only used for live speak
     private let voice: AVSpeechSynthesisVoice? = SystemSpeechEngine.pickVoice()
+    private var format: AVAudioFormat?  // set once the player node is connected
+    private var buffers: [Cue: AVAudioPCMBuffer] = [:]
 
     /// zh-CN -> any zh voice -> nil (system default). Never crashes.
     private static func pickVoice() -> AVSpeechSynthesisVoice? {
@@ -18,33 +33,176 @@ final class SystemSpeechEngine: SpeechEngine {
         return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("zh") }
     }
 
-    /// Audio session (.playback ignores the silent switch) + silent warm-up.
+    /// Call once at launch: audio session, restart observers, TTS warm-up, pre-rendering.
     func prepare() {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setCategory(.playback, mode: .default, options: [])  // ignores the silent switch
+            try session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
         } catch {
             print("Audio session setup failed: \(error)")
         }
-        speak("好", volume: 0)
+        audioEngine.attach(playerNode)
+        observeRestarts()
+        speakFallback("好", volume: 0)  // keeps the fallback synthesizer warm
+        render(Cue.allCases)
     }
 
-    func stop() { synthesizer.stopSpeaking(at: .immediate) }
+    // MARK: Press path (synchronous, main thread)
 
-    func speak(_ text: String) { speak(text, volume: 1) }
+    func stop() {
+        playerNode.stop()
+        if fallback.isSpeaking { fallback.stopSpeaking(at: .immediate) }
+    }
 
-    private func speak(_ text: String, volume: Float) {
+    func play(_ cue: Cue) {
+        if let buffer = buffers[cue], audioEngine.isRunning {
+            playerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            playerNode.play()
+        } else {
+            speakFallback(cue.spokenText, volume: 1)
+            resume()  // after the cue is already on its way
+        }
+    }
+
+    private func speakFallback(_ text: String, volume: Float) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         utterance.volume = volume
-        synthesizer.speak(utterance)
+        fallback.speak(utterance)
+    }
+
+    // MARK: Pre-rendering (one cue at a time)
+
+    private func render(_ cues: [Cue]) {
+        guard let cue = cues.first else { return }
+        let utterance = AVSpeechUtterance(string: cue.spokenText)
+        utterance.voice = voice
+        Self.write(utterance, with: renderer) { [weak self] samples, sampleRate in
+            self?.store(samples, sampleRate: sampleRate, for: cue)
+            self?.render(Array(cues.dropFirst()))
+        }
+    }
+
+    /// nonisolated so the buffer callback is not main-actor-isolated: the synthesizer
+    /// may call it on any thread. Samples are copied out under a lock and handed to
+    /// the main actor once, when the zero-length end-of-stream buffer arrives.
+    private nonisolated static func write(
+        _ utterance: AVSpeechUtterance,
+        with synthesizer: AVSpeechSynthesizer,
+        completion: @escaping @MainActor @Sendable ([Float], Double) -> Void
+    ) {
+        let collector = SampleCollector()
+        synthesizer.write(utterance) { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            if pcm.frameLength > 0 {
+                collector.append(pcm)
+            } else if let result = collector.finish() {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { completion(result.samples, result.sampleRate) }
+                }
+            }
+        }
+    }
+
+    private func store(_ samples: [Float], sampleRate: Double, for cue: Cue) {
+        let trimmed = Array(samples.dropFirst(PCM.leadingSilenceCount(samples)))
+        guard !trimmed.isEmpty, sampleRate > 0 else { return }  // cue stays on the TTS fallback
+        if format == nil {
+            guard let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+            // Connect with the rendered format BEFORE starting the engine.
+            audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: newFormat)
+            format = newFormat
+            resume()
+        }
+        // All buffers must share the connected format; a mismatching cue stays on TTS.
+        guard let format, format.sampleRate == sampleRate,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(trimmed.count)),
+              let channel = buffer.floatChannelData?[0] else { return }
+        for (index, sample) in trimmed.enumerated() { channel[index] = sample }
+        buffer.frameLength = AVAudioFrameCount(trimmed.count)
+        buffers[cue] = buffer
+    }
+
+    // MARK: Keeping the engine alive
+
+    /// (Re)start the engine if it is connected but not running.
+    private func resume() {
+        guard format != nil, !audioEngine.isRunning else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            audioEngine.prepare()
+            try audioEngine.start()
+        } catch {
+            print("Audio engine start failed: \(error)")
+        }
+    }
+
+    private func observeRestarts() {
+        let center = NotificationCenter.default
+        let resumeOnMain: @Sendable () -> Void = { [weak self] in
+            // Async hop: never restart the engine from inside its own notification.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.resume() }
+            }
+        }
+        center.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: nil) { _ in
+            resumeOnMain()
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { _ in
+            resumeOnMain()
+        }
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            if raw == AVAudioSession.InterruptionType.ended.rawValue { resumeOnMain() }
+        }
     }
 }
 
-/// Used only with the `-uiTesting` launch argument: makes no sound.
+/// Accumulates the synthesizer's callback buffers as mono Float samples.
+private final class SampleCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private var sampleRate: Double = 0
+    private var finished = false
+    private var broken = false
+
+    func append(_ pcm: AVAudioPCMBuffer) {
+        let count = Int(pcm.frameLength)
+        let stride = pcm.stride
+        var chunk = [Float](repeating: 0, count: count)
+        // First channel only; voices may deliver Float32, Int16 or Int32.
+        if let data = pcm.floatChannelData?[0] {
+            for i in 0..<count { chunk[i] = data[i * stride] }
+        } else if let data = pcm.int16ChannelData?[0] {
+            for i in 0..<count { chunk[i] = Float(data[i * stride]) / 32768 }
+        } else if let data = pcm.int32ChannelData?[0] {
+            for i in 0..<count { chunk[i] = Float(data[i * stride]) / 2_147_483_648 }
+        } else {
+            return
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        // A mid-stream format change cannot be concatenated: give up (cue stays on TTS).
+        if sampleRate != 0, sampleRate != pcm.format.sampleRate { broken = true }
+        sampleRate = pcm.format.sampleRate
+        samples += chunk
+    }
+
+    /// Returns the collected samples the first time it is called, nil afterwards.
+    func finish() -> (samples: [Float], sampleRate: Double)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished else { return nil }
+        finished = true
+        return (broken ? [] : samples, sampleRate)
+    }
+}
+
+/// Used with the `-uiTesting` launch argument and as the unit-test host: makes no sound.
 @MainActor
 final class SilentSpeechEngine: SpeechEngine {
     func stop() {}
-    func speak(_ text: String) {}
+    func play(_ cue: Cue) {}
 }

@@ -3,23 +3,23 @@ import XCTest
 
 @MainActor
 final class MockSpeechEngine: SpeechEngine {
-    enum Call: Equatable { case stop, speak(String) }
+    enum Call: Equatable { case stop, play(Cue) }
 
     private(set) var calls: [Call] = []
 
     func stop() { calls.append(.stop) }
-    func speak(_ text: String) { calls.append(.speak(text)) }
+    func play(_ cue: Cue) { calls.append(.play(cue)) }
 }
 
 @MainActor
 final class CuePlayerTests: XCTestCase {
-    func testEachCueStopsThenSpeaksItsText() {
+    func testEachCueStopsThenPlays() {
         let expected: [(Cue, String)] = [(.left, "左"), (.right, "右"), (.justRight, "正好"), (.noBall, "没球")]
         for (cue, text) in expected {
             let engine = MockSpeechEngine()
             let player = CuePlayer(engine: engine)
             player.play(cue)
-            XCTAssertEqual(engine.calls, [.stop, .speak(text)])
+            XCTAssertEqual(engine.calls, [.stop, .play(cue)])
             XCTAssertEqual(player.lastSpoken, text)
         }
     }
@@ -29,6 +29,6 @@ final class CuePlayerTests: XCTestCase {
         let player = CuePlayer(engine: engine)
         player.play(.left)
         player.play(.right)
-        XCTAssertEqual(engine.calls, [.stop, .speak("左"), .stop, .speak("右")])
+        XCTAssertEqual(engine.calls, [.stop, .play(.left), .stop, .play(.right)])
     }
 }
