@@ -6,9 +6,7 @@ final class CuePlayer: ObservableObject {
     @Published private(set) var lastSpoken: String?
     private let engine: SpeechEngine
 
-    init(engine: SpeechEngine) {
-        self.engine = engine
-    }
+    init(engine: SpeechEngine) { self.engine = engine }
 
     func play(_ cue: Cue) {
         engine.stop()

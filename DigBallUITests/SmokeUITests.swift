@@ -21,10 +21,7 @@ final class SmokeUITests: XCTestCase {
 
         for (id, text) in cues {
             app.buttons[id].tap()
-            let matches = expectation(
-                for: NSPredicate(format: "label == %@", text),
-                evaluatedWith: lastSpoken
-            )
+            let matches = expectation(for: NSPredicate(format: "label == %@", text), evaluatedWith: lastSpoken)
             wait(for: [matches], timeout: 5)
         }
     }

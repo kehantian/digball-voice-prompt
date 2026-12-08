@@ -23,12 +23,8 @@ struct ContentView: View {
         }
         .padding(spacing)
         .background {
-            LinearGradient(
-                colors: [.indigo, .teal, .mint],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            LinearGradient(colors: [.indigo, .teal, .mint], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .ignoresSafeArea()
         }
         .overlay(alignment: .top) {
             if showsLastSpoken {  // only with -uiTesting

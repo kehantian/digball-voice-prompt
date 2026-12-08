@@ -3,10 +3,7 @@ import XCTest
 
 @MainActor
 final class MockSpeechEngine: SpeechEngine {
-    enum Call: Equatable {
-        case stop
-        case speak(String)
-    }
+    enum Call: Equatable { case stop, speak(String) }
 
     private(set) var calls: [Call] = []
 

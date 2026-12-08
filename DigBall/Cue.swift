@@ -1,11 +1,8 @@
 import SwiftUI
 
-/// The four cues. Button title and spoken text are kept separate so a
-/// mispronounced word can be fixed without changing the UI.
-enum Cue: String, CaseIterable, Identifiable {
+/// Title and spoken text are separate so pronunciation can be fixed without touching the UI.
+enum Cue: String, CaseIterable {
     case left, right, justRight, noBall
-
-    var id: String { rawValue }
 
     var title: String {
         switch self {

@@ -30,13 +30,9 @@ final class SystemSpeechEngine: SpeechEngine {
         speak("好", volume: 0)
     }
 
-    func stop() {
-        synthesizer.stopSpeaking(at: .immediate)
-    }
+    func stop() { synthesizer.stopSpeaking(at: .immediate) }
 
-    func speak(_ text: String) {
-        speak(text, volume: 1)
-    }
+    func speak(_ text: String) { speak(text, volume: 1) }
 
     private func speak(_ text: String, volume: Float) {
         let utterance = AVSpeechUtterance(string: text)
