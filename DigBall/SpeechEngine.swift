@@ -2,6 +2,10 @@ import AVFoundation
 
 @MainActor
 protocol SpeechEngine: AnyObject {
+    /// Current audio readiness, shown in the status capsule. Never read on the press path.
+    var status: AudioStatus { get }
+    /// Called on the main actor whenever `status` changes.
+    var onStatusChange: (@MainActor (AudioStatus) -> Void)? { get set }
     func stop()
     func play(_ cue: Cue)
 }
@@ -29,6 +33,14 @@ final class SystemSpeechEngine: SpeechEngine {
     private var format: AVAudioFormat?  // set once the player node is connected
     private var buffers: [Cue: AVAudioPCMBuffer] = [:]
 
+    // Status only. The buffer branch of `play` never touches it.
+    private(set) var status: AudioStatus = .preparing(rendered: 0, total: Cue.allCases.count)
+    var onStatusChange: (@MainActor (AudioStatus) -> Void)?
+    private var failed: Set<Cue> = []
+    private var timedOut = false
+    /// Watchdog for a synthesizer that never sends its end-of-stream buffer.
+    private static let renderTimeout: TimeInterval = 10
+
     /// zh-CN -> any zh voice -> nil (system default). Never crashes.
     private static func pickVoice() -> AVSpeechSynthesisVoice? {
         if let voice = AVSpeechSynthesisVoice(language: "zh-CN") { return voice }
@@ -44,6 +56,13 @@ final class SystemSpeechEngine: SpeechEngine {
         Self.activateSession { [weak self] in
             self?.finishPrepare()
         }
+        let watchdog: @Sendable () -> Void = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.timedOut = true
+                self?.refreshStatus()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.renderTimeout) { watchdog() }
     }
 
     /// nonisolated so the background closure is not main-actor-isolated.
@@ -132,13 +151,18 @@ final class SystemSpeechEngine: SpeechEngine {
         let trimmed = Array(samples.dropFirst(PCM.leadingSilenceCount(samples)))
         guard !trimmed.isEmpty, sampleRate > 0 else {  // cue stays on the TTS fallback
             print("Pre-render failed for \(cue.rawValue); using live TTS")
+            markFailed(cue)
             return
         }
         if format == nil {
             // No usable output device (e.g. headless simulator): stay on TTS rather than risk an exception.
             let output = audioEngine.outputNode.outputFormat(forBus: 0)
             guard output.sampleRate > 0, output.channelCount > 0,
-                  let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+                  let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
+                print("No usable audio output for \(cue.rawValue); using live TTS")
+                markFailed(cue)
+                return
+            }
             // Connect with the rendered format BEFORE starting the engine.
             audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: newFormat)
             format = newFormat
@@ -149,18 +173,41 @@ final class SystemSpeechEngine: SpeechEngine {
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(trimmed.count)),
               let channel = buffer.floatChannelData?[0] else {
             print("Buffer rejected for \(cue.rawValue); using live TTS")
+            markFailed(cue)
             return
         }
         for (index, sample) in trimmed.enumerated() { channel[index] = sample }
         buffer.frameLength = AVAudioFrameCount(trimmed.count)
         buffers[cue] = buffer
         print("Pre-rendered \(cue.rawValue): \(trimmed.count) frames at \(sampleRate) Hz")
+        refreshStatus()
+    }
+
+    private func markFailed(_ cue: Cue) {
+        failed.insert(cue)
+        refreshStatus()
+    }
+
+    // MARK: Status (never on the buffer press path)
+
+    private func refreshStatus() {
+        let connected = format != nil
+        let next = AudioStatus.derive(
+            total: Cue.allCases.count, rendered: buffers.count, failed: failed.count,
+            connected: connected,
+            engineRunning: connected && audioEngine.isRunning,  // no lazy engine before connecting
+            timedOut: timedOut
+        )
+        guard next != status else { return }
+        status = next
+        onStatusChange?(next)
     }
 
     // MARK: Keeping the engine alive
 
     /// (Re)start the engine if it is connected but not running.
     private func resume() {
+        defer { refreshStatus() }  // after any restart attempt; also reflects a stopped engine
         guard format != nil, !audioEngine.isRunning else { return }
         do {
             try AVAudioSession.sharedInstance().setActive(true)
@@ -235,6 +282,8 @@ private final class SampleCollector: @unchecked Sendable {
 /// Used with the `-uiTesting` launch argument and as the unit-test host: makes no sound.
 @MainActor
 final class SilentSpeechEngine: SpeechEngine {
+    let status: AudioStatus = .silent  // honest and deterministic: never "ready", never changes
+    var onStatusChange: (@MainActor (AudioStatus) -> Void)?
     func stop() {}
     func play(_ cue: Cue) {}
 }
