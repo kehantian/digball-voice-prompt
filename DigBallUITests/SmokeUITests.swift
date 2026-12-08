@@ -1,20 +1,21 @@
 import XCTest
 
+/// (accessibility id, spoken text) for every cue, in on-screen order.
+private let cues: [(String, String)] = [
+    ("cue.left", "左"), ("cue.right", "右"), ("cue.justRight", "正好"),
+    ("cue.noBall", "没球"), ("cue.whiteBall", "白球"),
+]
+
 @MainActor
 final class SmokeUITests: XCTestCase {
-    func testFourCueButtonsSpeakTheirText() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting"]
-        app.launch()
 
-        let cues = [("cue.left", "左"), ("cue.right", "右"), ("cue.justRight", "正好"), ("cue.noBall", "没球")]
+    func testFiveCueButtonsSpeakTheirText() {
+        let app = launch(["-uiTesting"], dark: false)
 
-        for (id, _) in cues {
-            let button = app.buttons[id]
-            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(id) missing")
-            XCTAssertTrue(button.isHittable, "\(id) not hittable")
-        }
+        assertChromeAndButtonsVisible(app)
+
+        let status = statusElement(app)
+        XCTAssertEqual(status.label, "音频状态：静音测试")
 
         let lastSpoken = app.staticTexts["lastSpoken"]
         XCTAssertTrue(lastSpoken.waitForExistence(timeout: 5))
@@ -33,31 +34,105 @@ final class SmokeUITests: XCTestCase {
     /// Real UI (no lastSpoken label), silent audio, light appearance. CI exports the
     /// attachment named `simulator-screen` as screen.png.
     func testScreenshotLight() {
-        takeScreenshot(dark: false, name: "simulator-screen")
+        takeScreenshot(dark: false, extraArguments: [], name: "simulator-screen")
     }
 
     func testScreenshotDark() {
-        takeScreenshot(dark: true, name: "dark-simulator-screen")
+        takeScreenshot(dark: true, extraArguments: [], name: "dark-simulator-screen")
     }
 
-    private func takeScreenshot(dark: Bool, name: String) {
+    /// Largest accessibility text size; the app caps Dynamic Type at accessibility2,
+    /// so nothing may be clipped or pushed off screen. Exported as screen-ax.png.
+    func testScreenshotLargeText() {
+        takeScreenshot(
+            dark: false,
+            extraArguments: ["-UIPreferredContentSizeCategoryName", "UIContentSizeCategoryAccessibilityExtraExtraExtraLarge"],
+            name: "ax-simulator-screen"
+        )
+    }
+
+    /// Best-effort home screen shot for eyeballing the icon (exported as screen-home.png).
+    /// No assertions: the icon may be on another home screen page.
+    func testHomeScreen() {
+        _ = launch(["-silentAudio"], dark: false)
+        continueAfterFailure = true
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        _ = springboard.wait(for: .runningForeground, timeout: 10)
+        _ = springboard.icons.firstMatch.waitForExistence(timeout: 10)
+        attachScreenshot(name: "home-screen")
+    }
+
+    // MARK: Helpers
+
+    private func takeScreenshot(dark: Bool, extraArguments: [String], name: String) {
+        let app = launch(["-silentAudio"] + extraArguments, dark: dark)
+
+        assertChromeAndButtonsVisible(app)
+        XCTAssertEqual(statusElement(app).label, "音频状态：静音测试")
+        XCTAssertFalse(app.staticTexts["lastSpoken"].exists)
+        assertLayout(app)
+
+        attachScreenshot(name: name)
+        XCUIDevice.shared.appearance = .light
+    }
+
+    /// Every test sets the appearance itself, so a failed dark test cannot leak
+    /// dark mode into the next one.
+    private func launch(_ arguments: [String], dark: Bool) -> XCUIApplication {
         continueAfterFailure = false
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
-        app.launchArguments = ["-silentAudio"]
+        app.launchArguments = arguments
         app.launch()
+        return app
+    }
 
-        for cue in ["cue.left", "cue.right", "cue.justRight", "cue.noBall"] {
-            let button = app.buttons[cue]
-            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(cue) missing")
-            XCTAssertTrue(button.isHittable, "\(cue) not hittable")
-        }
-        XCTAssertFalse(app.staticTexts["lastSpoken"].exists)
-
+    private func attachScreenshot(name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-        XCUIDevice.shared.appearance = .light
+    }
+
+    /// The capsule is a combined accessibility element whose XCUI type is not
+    /// guaranteed, so it is looked up by identifier across all element types.
+    private func statusElement(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "audio.status").firstMatch
+    }
+
+    private func assertChromeAndButtonsVisible(_ app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["app.title"].waitForExistence(timeout: 10), "title missing")
+        XCTAssertTrue(statusElement(app).waitForExistence(timeout: 5), "audio.status missing")
+        for (id, _) in cues {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(id) missing")
+            XCTAssertTrue(button.isHittable, "\(id) not hittable")
+        }
+    }
+
+    /// CI-enforced layout: everything on screen, big buttons with side margins,
+    /// title above status above the grid, and the grid not filling the screen.
+    private func assertLayout(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        let title = app.staticTexts["app.title"].frame
+        let status = statusElement(app).frame
+        XCTAssertTrue(window.contains(title), "title \(title) outside window \(window)")
+        XCTAssertTrue(window.contains(status), "status \(status) outside window \(window)")
+
+        var top = CGFloat.greatestFiniteMagnitude
+        var bottom = -CGFloat.greatestFiniteMagnitude
+        for (id, _) in cues {
+            let frame = app.buttons[id].frame
+            XCTAssertTrue(window.contains(frame), "\(id) \(frame) outside window \(window)")
+            XCTAssertGreaterThanOrEqual(frame.height, 100, "\(id) too short: \(frame)")
+            XCTAssertGreaterThanOrEqual(frame.minX, window.minX + 16, "\(id) touches the left edge: \(frame)")
+            XCTAssertLessThanOrEqual(frame.maxX, window.maxX - 16, "\(id) touches the right edge: \(frame)")
+            top = min(top, frame.minY)
+            bottom = max(bottom, frame.maxY)
+        }
+        XCTAssertLessThanOrEqual(title.maxY, status.minY + 1, "title \(title) not above status \(status)")
+        XCTAssertLessThanOrEqual(status.maxY, top, "status \(status) overlaps the buttons (top \(top))")
+        XCTAssertLessThanOrEqual(bottom - top, 0.75 * window.height, "grid fills the screen: \(top)...\(bottom)")
     }
 }
