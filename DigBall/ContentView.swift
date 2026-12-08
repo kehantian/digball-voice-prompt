@@ -18,7 +18,10 @@ struct ContentView: View {
                     cueButton(.right)
                 }
                 cueButton(.justRight)
-                cueButton(.noBall)
+                HStack(spacing: spacing) {
+                    cueButton(.noBall)
+                    cueButton(.whiteBall)
+                }
             }
         }
         .padding(spacing)
