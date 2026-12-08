@@ -24,21 +24,25 @@ final class SmokeUITests: XCTestCase {
             let matches = expectation(for: NSPredicate(format: "label == %@", text), evaluatedWith: lastSpoken)
             wait(for: [matches], timeout: 5)
         }
+
+        // A second tap on an already-used button must play again (touch guard was reset).
+        app.buttons["cue.left"].tap()
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", "左"), evaluatedWith: lastSpoken)], timeout: 5)
     }
 
     /// Real UI (no lastSpoken label), silent audio, light appearance. CI exports the
     /// attachment named `simulator-screen` as screen.png.
     func testScreenshotLight() {
-        takeScreenshot(appearance: .light, name: "simulator-screen")
+        takeScreenshot(dark: false, name: "simulator-screen")
     }
 
     func testScreenshotDark() {
-        takeScreenshot(appearance: .dark, name: "dark-simulator-screen")
+        takeScreenshot(dark: true, name: "dark-simulator-screen")
     }
 
-    private func takeScreenshot(appearance: XCUIDevice.Appearance, name: String) {
+    private func takeScreenshot(dark: Bool, name: String) {
         continueAfterFailure = false
-        XCUIDevice.shared.appearance = appearance
+        XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
         app.launchArguments = ["-silentAudio"]
         app.launch()

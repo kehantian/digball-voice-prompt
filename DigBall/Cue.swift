@@ -23,7 +23,7 @@ enum Cue: String, CaseIterable {
         case .left: return Color(red: 0.05, green: 0.40, blue: 0.95)
         case .right: return Color(red: 0.92, green: 0.42, blue: 0.04)
         case .justRight: return Color(red: 0.07, green: 0.60, blue: 0.25)
-        case .noBall: return Color(red: 0.78, green: 0.14, blue: 0.24)
+        case .noBall: return Color(red: 0.36, green: 0.40, blue: 0.50)  // slate, not near-white gray
         }
     }
 }

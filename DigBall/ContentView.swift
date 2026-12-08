@@ -72,8 +72,8 @@ enum Palette {
 /// One Liquid Glass cue button. `onPress` fires exactly once per touch, the moment
 /// the finger goes down: a zero-distance drag gesture reports touch-down, and
 /// `TouchGuard` swallows every later event of the same touch (moving, sliding off
-/// the button and back on). The guard is reset from `@GestureState`, which also
-/// resets when the gesture is cancelled, so a button can never get stuck.
+/// the button and back on). The guard is reset when the gesture ends, and also from
+/// `@GestureState`, which resets on cancellation too, so a button cannot get stuck.
 struct CueButton: View {
     let cue: Cue
     let onPress: () -> Void
@@ -99,6 +99,7 @@ struct CueButton: View {
                 .onChanged { _ in
                     if touch.begin() { onPress() }  // synchronous, on touch-down
                 }
+                .onEnded { _ in touch.end() }
         )
         .onChange(of: isTouching) { _, touching in
             if !touching { touch.end() }
