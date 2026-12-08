@@ -8,23 +8,50 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var tapCount = 0
 
-    private let spacing: CGFloat = 16
+    private let buttonHeight: CGFloat = 112
+    private let gridSpacing: CGFloat = 14
 
     var body: some View {
-        GlassEffectContainer(spacing: spacing) {
-            VStack(spacing: spacing) {
-                HStack(spacing: spacing) {
-                    cueButton(.left)
-                    cueButton(.right)
-                }
-                cueButton(.justRight)
-                HStack(spacing: spacing) {
-                    cueButton(.noBall)
-                    cueButton(.whiteBall)
+        VStack(spacing: 0) {
+            Text("挖球助手")
+                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("app.title")
+
+            AudioStatusBadge(status: player.audioStatus)
+                .padding(.top, 8)
+
+            Spacer(minLength: 20)
+
+            // Container spacing (8) is below the gap (14), so the glass shapes never merge.
+            GlassEffectContainer(spacing: 8) {
+                Grid(horizontalSpacing: gridSpacing, verticalSpacing: gridSpacing) {
+                    GridRow {
+                        cueButton(.left)
+                        cueButton(.right)
+                    }
+                    GridRow {
+                        cueButton(.justRight)
+                            .gridCellColumns(2)
+                    }
+                    GridRow {
+                        cueButton(.noBall)
+                        cueButton(.whiteBall)
+                    }
                 }
             }
+            .frame(maxWidth: 420)
+
+            Spacer(minLength: 20)
         }
-        .padding(spacing)
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background {
             // Never white: a saturated, fairly dark backdrop in both appearances,
             // so the tinted glass and its white labels always have contrast.
@@ -34,7 +61,7 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
         }
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottom) {
             if showsLastSpoken {  // only with -uiTesting
                 Text(player.lastSpoken ?? "-")
                     .font(.caption2)
@@ -51,6 +78,7 @@ struct ContentView: View {
 
     private func cueButton(_ cue: Cue) -> some View {
         CueButton(cue: cue) { press(cue) }
+            .frame(height: buttonHeight)
     }
 
     private func press(_ cue: Cue) {
@@ -88,12 +116,19 @@ struct CueButton: View {
         // The release action is empty: touches play via the gesture below,
         // assistive activation (VoiceOver etc.) via the default accessibility action.
         Button(action: {}) {
-            Text(cue.title)
-                .font(.system(size: 64, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(.rect)
+            HStack(spacing: 10) {
+                if let symbol = cue.symbolName {
+                    Image(systemName: symbol)
+                        .font(.system(size: 24, weight: .bold))
+                        .accessibilityHidden(true)  // decorative; the label says 白球
+                }
+                Text(cue.title)
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
         }
         .buttonStyle(CueGlassButtonStyle(tint: cue.tint))
         .simultaneousGesture(
@@ -115,11 +150,45 @@ struct CueButton: View {
 /// Liquid Glass look only; it does not trigger playback (see `CueButton`).
 struct CueGlassButtonStyle: ButtonStyle {
     let tint: Color
+    var cornerRadius: CGFloat = 28
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-            .glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: 36))
+            .glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: cornerRadius))
+    }
+}
+
+/// Compact Liquid Glass capsule under the title. Symbol shape and text differ for
+/// every state, so the meaning never depends on colour alone.
+struct AudioStatusBadge: View {
+    let status: AudioStatus
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: status.symbolName)
+                .foregroundStyle(symbolColor)
+            Text(status.title)
+                .foregroundStyle(.white)
+        }
+        .font(.subheadline.weight(.semibold).monospacedDigit())
+        .lineLimit(1)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(status.accessibilityLabel)
+        .accessibilityIdentifier("audio.status")
+    }
+
+    /// Light, saturated colours: readable on the glass over the dark gradient.
+    private var symbolColor: Color {
+        switch status {
+        case .preparing: return Color(red: 1.00, green: 0.80, blue: 0.25)  // amber
+        case .ready: return Color(red: 0.40, green: 0.92, blue: 0.50)  // green
+        case .fallback: return Color(red: 1.00, green: 0.55, blue: 0.20)  // orange
+        case .silent: return Color(red: 0.72, green: 0.80, blue: 1.00)  // light slate-blue
+        }
     }
 }
