@@ -64,8 +64,8 @@ struct ContentView: View {
 }
 
 /// Liquid Glass button that fires `onPress` the moment the finger goes down
-/// (`isPressed` turning true), not on release. `isPressed` only changes once
-/// per touch, so holding or dragging never repeats the cue.
+/// (`isPressed` turning true), not on release. Holding does not repeat the cue;
+/// sliding off the button and back on with the same finger may re-press it.
 struct CueGlassButtonStyle: ButtonStyle {
     let tint: Color
     let onPress: () -> Void

@@ -38,7 +38,7 @@ final class SystemSpeechEngine: SpeechEngine {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .default, options: [])  // ignores the silent switch
-            try session.setPreferredIOBufferDuration(0.005)
+            try? session.setPreferredIOBufferDuration(0.005)  // a preference; must not block activation
             try session.setActive(true)
         } catch {
             print("Audio session setup failed: \(error)")
@@ -52,7 +52,7 @@ final class SystemSpeechEngine: SpeechEngine {
     // MARK: Press path (synchronous, main thread)
 
     func stop() {
-        playerNode.stop()
+        if format != nil { playerNode.stop() }  // only once the node is connected
         if fallback.isSpeaking { fallback.stopSpeaking(at: .immediate) }
     }
 
@@ -108,9 +108,15 @@ final class SystemSpeechEngine: SpeechEngine {
 
     private func store(_ samples: [Float], sampleRate: Double, for cue: Cue) {
         let trimmed = Array(samples.dropFirst(PCM.leadingSilenceCount(samples)))
-        guard !trimmed.isEmpty, sampleRate > 0 else { return }  // cue stays on the TTS fallback
+        guard !trimmed.isEmpty, sampleRate > 0 else {  // cue stays on the TTS fallback
+            print("Pre-render failed for \(cue.rawValue); using live TTS")
+            return
+        }
         if format == nil {
-            guard let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+            // No usable output device (e.g. headless simulator): stay on TTS rather than risk an exception.
+            let output = audioEngine.outputNode.outputFormat(forBus: 0)
+            guard output.sampleRate > 0, output.channelCount > 0,
+                  let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
             // Connect with the rendered format BEFORE starting the engine.
             audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: newFormat)
             format = newFormat
@@ -119,10 +125,14 @@ final class SystemSpeechEngine: SpeechEngine {
         // All buffers must share the connected format; a mismatching cue stays on TTS.
         guard let format, format.sampleRate == sampleRate,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(trimmed.count)),
-              let channel = buffer.floatChannelData?[0] else { return }
+              let channel = buffer.floatChannelData?[0] else {
+            print("Buffer rejected for \(cue.rawValue); using live TTS")
+            return
+        }
         for (index, sample) in trimmed.enumerated() { channel[index] = sample }
         buffer.frameLength = AVAudioFrameCount(trimmed.count)
         buffers[cue] = buffer
+        print("Pre-rendered \(cue.rawValue): \(trimmed.count) frames at \(sampleRate) Hz")
     }
 
     // MARK: Keeping the engine alive
