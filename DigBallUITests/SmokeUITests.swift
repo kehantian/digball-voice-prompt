@@ -25,4 +25,35 @@ final class SmokeUITests: XCTestCase {
             wait(for: [matches], timeout: 5)
         }
     }
+
+    /// Real UI (no lastSpoken label), silent audio, light appearance. CI exports the
+    /// attachment named `simulator-screen` as screen.png.
+    func testScreenshotLight() {
+        takeScreenshot(appearance: .light, name: "simulator-screen")
+    }
+
+    func testScreenshotDark() {
+        takeScreenshot(appearance: .dark, name: "dark-simulator-screen")
+    }
+
+    private func takeScreenshot(appearance: XCUIDevice.Appearance, name: String) {
+        continueAfterFailure = false
+        XCUIDevice.shared.appearance = appearance
+        let app = XCUIApplication()
+        app.launchArguments = ["-silentAudio"]
+        app.launch()
+
+        for cue in ["cue.left", "cue.right", "cue.justRight", "cue.noBall"] {
+            let button = app.buttons[cue]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(cue) missing")
+            XCTAssertTrue(button.isHittable, "\(cue) not hittable")
+        }
+        XCTAssertFalse(app.staticTexts["lastSpoken"].exists)
+
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        XCUIDevice.shared.appearance = .light
+    }
 }

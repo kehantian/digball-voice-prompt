@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -94,27 +94,43 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -resultBundlePath results/UI.xcresult
 
-      - name: Launch app and take screenshot
+      - name: Export screenshot from the UI test result
+        if: always()
         run: |
-          set -euo pipefail
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/DigBall.app
-          xcrun simctl terminate "$UDID" com.kehantian.digball || true
-          xcrun simctl launch "$UDID" com.kehantian.digball
-          sleep 5
-          xcrun simctl io "$UDID" screenshot screen.png
+          set -uo pipefail
+          rm -rf screenshots-export
+          if [ -d results/UI.xcresult ]; then
+            xcrun xcresulttool export attachments \
+              --path results/UI.xcresult --output-path screenshots-export \
+              || echo "::warning::xcresulttool export attachments failed"
+          fi
+          if [ -f screenshots-export/manifest.json ]; then
+            cat screenshots-export/manifest.json
+            python3 ci/pick_attachment.py screenshots-export simulator-screen screen.png || true
+            python3 ci/pick_attachment.py screenshots-export dark-simulator-screen screen-dark.png || true
+          fi
+          if [ ! -f screen.png ]; then
+            # Fallback only: boot the simulator again and capture a silent launch.
+            echo "::warning::No simulator-screen attachment exported; falling back to simctl"
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" || true
+            xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/DigBall.app || true
+            xcrun simctl launch "$UDID" com.kehantian.digball -silentAudio || true
+            sleep 20
+            xcrun simctl io "$UDID" screenshot screen.png || true
+          fi
+          ls -l screen*.png || true
 
       - name: Upload screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screenshot
-          path: screen.png
+          path: screen*.png
           if-no-files-found: warn
 
-      - name: Upload result bundles on failure
-        if: failure()
+      - name: Upload result bundles
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: xcresults

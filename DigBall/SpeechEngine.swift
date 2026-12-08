@@ -14,16 +14,18 @@ enum PCM {
     }
 }
 
-/// Real engine. Each cue is rendered once to PCM at launch and played from memory
+/// Real engine. Each cue is rendered once to PCM after launch and played from memory
 /// through an always-running AVAudioEngine; until a cue's buffer is ready (or if
 /// rendering failed) it falls back to live AVSpeechSynthesizer speech.
 @MainActor
 final class SystemSpeechEngine: SpeechEngine {
-    private let audioEngine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
-    private let renderer = AVSpeechSynthesizer()  // only used for write(_:toBufferCallback:)
-    private let fallback = AVSpeechSynthesizer()  // only used for live speak
-    private let voice: AVSpeechSynthesisVoice? = SystemSpeechEngine.pickVoice()
+    // All lazy: creating the engine in App.init must not touch any audio API.
+    private lazy var audioEngine = AVAudioEngine()
+    private lazy var playerNode = AVAudioPlayerNode()
+    private lazy var renderer = AVSpeechSynthesizer()  // only used for write(_:toBufferCallback:)
+    private lazy var fallback = AVSpeechSynthesizer()  // only used for live speak
+    private lazy var voice: AVSpeechSynthesisVoice? = SystemSpeechEngine.pickVoice()
+    private var prepareStarted = false
     private var format: AVAudioFormat?  // set once the player node is connected
     private var buffers: [Cue: AVAudioPCMBuffer] = [:]
 
@@ -33,19 +35,39 @@ final class SystemSpeechEngine: SpeechEngine {
         return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("zh") }
     }
 
-    /// Call once at launch: audio session, restart observers, TTS warm-up, pre-rendering.
+    /// Call once the UI is on screen (idempotent). The audio session calls can block,
+    /// so they run on a background queue; the rest continues on the main thread.
+    /// Until everything is ready, presses use the live TTS fallback.
     func prepare() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .default, options: [])  // ignores the silent switch
-            try? session.setPreferredIOBufferDuration(0.005)  // a preference; must not block activation
-            try session.setActive(true)
-        } catch {
-            print("Audio session setup failed: \(error)")
+        guard !prepareStarted else { return }
+        prepareStarted = true
+        Self.activateSession { [weak self] in
+            self?.finishPrepare()
         }
+    }
+
+    /// nonisolated so the background closure is not main-actor-isolated.
+    private nonisolated static func activateSession(then completion: @escaping @MainActor @Sendable () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .default, options: [])  // ignores the silent switch
+                try? session.setPreferredIOBufferDuration(0.005)  // a preference; must not block activation
+                try session.setActive(true)
+            } catch {
+                print("Audio session setup failed: \(error)")
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { completion() }
+            }
+        }
+    }
+
+    private func finishPrepare() {
         audioEngine.attach(playerNode)
         observeRestarts()
-        speakFallback("好", volume: 0)  // keeps the fallback synthesizer warm
+        // Keeps the fallback synthesizer warm, unless a real cue is already being spoken.
+        if !fallback.isSpeaking { speakFallback("好", volume: 0) }
         render(Cue.allCases)
     }
 

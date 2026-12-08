@@ -4,27 +4,31 @@ import SwiftUI
 struct DigBallApp: App {
     @StateObject private var player: CuePlayer
     private let isUITesting: Bool
+    private let systemEngine: SystemSpeechEngine?  // nil when silent
 
     @MainActor
     init() {
         let process = ProcessInfo.processInfo
         let uiTesting = process.arguments.contains("-uiTesting")
         isUITesting = uiTesting
+        // Silent for UI tests (-uiTesting also shows the lastSpoken label, -silentAudio
+        // does not) and when hosting unit tests: no audio hardware needed on CI.
+        let silent = uiTesting || process.arguments.contains("-silentAudio")
+            || process.environment["XCTestConfigurationFilePath"] != nil
+        // Nothing audio-related runs here: init must not delay the first frame.
+        let system: SystemSpeechEngine? = silent ? nil : SystemSpeechEngine()
+        systemEngine = system
         let engine: SpeechEngine
-        // Silent for UI tests and when hosting unit tests (no audio hardware needed on CI).
-        if uiTesting || process.environment["XCTestConfigurationFilePath"] != nil {
-            engine = SilentSpeechEngine()
-        } else {
-            let system = SystemSpeechEngine()
-            system.prepare()
-            engine = system
-        }
+        if let system { engine = system } else { engine = SilentSpeechEngine() }
         _player = StateObject(wrappedValue: CuePlayer(engine: engine))
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView(player: player, showsLastSpoken: isUITesting)
+                // Audio setup starts once the UI exists; it is idempotent and does its
+                // blocking part off the main thread.
+                .onAppear { systemEngine?.prepare() }
         }
     }
 }
