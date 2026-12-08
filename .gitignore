@@ -1,0 +1,7 @@
+*.xcodeproj
+DerivedData/
+build/
+xcuserdata/
+*.xcresult
+.DS_Store
+screen.png

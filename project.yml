@@ -1,0 +1,68 @@
+name: DigBall
+options:
+  bundleIdPrefix: com.kehantian
+  developmentLanguage: zh-Hans
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DigBall:
+    type: application
+    platform: iOS
+    sources:
+      - DigBall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kehantian.digball
+        PRODUCT_NAME: DigBall
+        INFOPLIST_KEY_CFBundleDisplayName: 挖球提示
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  DigBallTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - DigBallTests
+    dependencies:
+      - target: DigBall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kehantian.digball.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/DigBall.app/DigBall"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  DigBallUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - DigBallUITests
+    dependencies:
+      - target: DigBall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kehantian.digball.uitests
+        TEST_TARGET_NAME: DigBall
+schemes:
+  DigBall:
+    build:
+      targets:
+        DigBall: all
+        DigBallTests: [test]
+        DigBallUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - DigBallTests
+        - DigBallUITests
