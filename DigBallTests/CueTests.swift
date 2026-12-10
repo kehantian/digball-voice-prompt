@@ -7,7 +7,7 @@ final class CueTests: XCTestCase {
     }
 
     func testTitlesAndSpokenTexts() {
-        XCTAssertEqual(Cue.allCases.map { $0.title }, ["左", "右", "正好", "没球", "白球"])
+        XCTAssertEqual(Cue.allCases.map { $0.title }, ["左", "右", "起", "没球", "白球"])
         for cue in Cue.allCases {
             XCTAssertEqual(cue.spokenText, cue.title)
         }

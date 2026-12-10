@@ -1,6 +1,6 @@
 # 挖球助手 (DigBall)
 
-线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮 **左 / 右 / 正好 / 没球 / 白球**，手指一按下就立刻用中文语音读出来；再按会打断上一句。
+线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮 **左 / 右 / 起 / 没球 / 白球**，手指一按下就立刻用中文语音读出来；再按会打断上一句。
 
 A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just right / no ball / white ball). The cue is spoken in Chinese the moment a finger touches a button; a new press interrupts the previous cue.
 
@@ -12,7 +12,7 @@ A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just
   - `回退语音`（三角感叹号）：有词渲染失败、没有可用输出、引擎启动失败或 10 秒内没渲染完，部分或全部按下会用实时 TTS（有合成延迟）；
   - `静音测试`（静音喇叭）：UI 测试 / 单元测试宿主用的静音引擎，永远不发声。
   状态只由音频引擎在后台回调里更新，按下路径不读也不写它。
-- 按钮居中排成 2/1/2 的网格（左 右 / 正好 / 没球 白球），最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕。「白球」用紫色玻璃加一个白色圆点（浅色底配白字看不清，石板灰已给了「没球」）。
+- 按钮居中排成 2/1/2 的网格（左 右 / 起 / 没球 白球），最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕。「白球」用紫色玻璃加一个白色圆点（浅色底配白字看不清，石板灰已给了「没球」）。
 - 浅色/深色外观各有一套明确的渐变背景，从不出现白底；动态字体最大到 accessibility2，不需要滚动。
 - App 图标：`DigBall/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`（1024×1024、RGB、无 alpha，单尺寸，深色/着色变体由系统生成）。
 

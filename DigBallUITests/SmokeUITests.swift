@@ -2,7 +2,7 @@ import XCTest
 
 /// (accessibility id, spoken text) for every cue, in on-screen order.
 private let cues: [(String, String)] = [
-    ("cue.left", "左"), ("cue.right", "右"), ("cue.justRight", "正好"),
+    ("cue.left", "左"), ("cue.right", "右"), ("cue.justRight", "起"),
     ("cue.noBall", "没球"), ("cue.whiteBall", "白球"),
 ]
 

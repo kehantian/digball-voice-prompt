@@ -25,7 +25,7 @@ final class MockSpeechEngine: SpeechEngine {
 final class CuePlayerTests: XCTestCase {
     func testEachCueStopsThenPlays() {
         let expected: [(Cue, String)] = [
-            (.left, "左"), (.right, "右"), (.justRight, "正好"), (.noBall, "没球"), (.whiteBall, "白球"),
+            (.left, "左"), (.right, "右"), (.justRight, "起"), (.noBall, "没球"), (.whiteBall, "白球"),
         ]
         XCTAssertEqual(expected.map { $0.0 }, Cue.allCases)
         for (cue, text) in expected {

@@ -9,7 +9,7 @@ enum Cue: String, CaseIterable {
         switch self {
         case .left: return "左"
         case .right: return "右"
-        case .justRight: return "正好"
+        case .justRight: return "起"
         case .noBall: return "没球"
         case .whiteBall: return "白球"
         }
