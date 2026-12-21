@@ -1,6 +1,6 @@
 # 挖球助手 (DigBall)
 
-线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮 **左 / 右 / 起 / 没球 / 白球**，手指一按下就立刻用中文语音读出来；再按会打断上一句。
+线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮（↑ / ← / → / 空 / ●），手指一按下就立刻用中文语音分别读出 **起 / 左 / 右 / 没球 / 白球**；再按会打断上一句。
 
 A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just right / no ball / white ball). The cue is spoken in Chinese the moment a finger touches a button; a new press interrupts the previous cue.
 

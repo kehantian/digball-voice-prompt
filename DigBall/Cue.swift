@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// What a cue button shows on screen. Kept separate from `spokenText`, so the
 /// visible glyph and the pronunciation can change independently.
 enum CueDisplay: Equatable {
