@@ -13,16 +13,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("挖球助手")
-                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("app.title")
-
             AudioStatusBadge(status: player.audioStatus)
-                .padding(.top, 8)
 
             Spacer(minLength: 20)
 
@@ -171,7 +162,7 @@ struct CueGlassButtonStyle: ButtonStyle {
     }
 }
 
-/// Compact Liquid Glass capsule under the title. Symbol shape and text differ for
+/// Compact Liquid Glass capsule at the top of the screen. Symbol shape and text differ for
 /// every state, so the meaning never depends on colour alone.
 struct AudioStatusBadge: View {
     let status: AudioStatus

@@ -6,7 +6,7 @@ A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just
 
 ## 界面 / Screen
 
-- 顶部大标题「挖球助手」，下面一个 Liquid Glass 小胶囊显示音频状态（无障碍标识 `audio.status`）：
+- 屏幕上没有标题文字；最上方是一个 Liquid Glass 小胶囊，显示音频状态（无障碍标识 `audio.status`）：
   - `准备中 n/5`（沙漏）：正在预渲染，已就绪的词走零延迟路径，其余临时用 TTS 兜底；
   - `已就绪 5/5`（对勾）：五个词都已预渲染、音频引擎在运行；
   - `回退语音`（三角感叹号）：有词渲染失败、没有可用输出、引擎启动失败或 10 秒内没渲染完，部分或全部按下会用实时 TTS（有合成延迟）；
@@ -49,8 +49,8 @@ open DigBall.xcodeproj
 
 - `DigBallTests`：用 `MockSpeechEngine` 验证每次按下都是「先 stop 再 play(cue)」、五个词的读音/标识符（含 `cue.whiteBall`）和各自显示的图标或文字（只有「没球」显示文字「空」），状态镜像（初始状态、转发变化、`play` 不改状态、静音引擎报 `静音测试`），`AudioStatus.derive` 的规则、文案和图标，纯 Swift 的开头静音检测（`PCM.leadingSilenceCount`），以及单次触摸防重放（`TouchGuard`）。作为单元测试宿主时 App 使用静音引擎。
 - `DigBallUITests`：
-  - 以启动参数 `-uiTesting` 启动（不发声，并在底部显示一个 `lastSpoken` 标签），确认标题和 `audio.status`（标签 `音频状态：静音测试`）存在、五个按钮的无障碍标签等于读音，按屏幕顺序依次点五个按钮并校验 `lastSpoken`，再点一次「左」。正常启动时没有这个标签。
-  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查标题、状态胶囊和五个按钮都在、按钮可点、按钮的无障碍标签等于读音，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、标题在状态上方、状态在按钮上方、按钮区不超过屏高 75%；「起」在「左」「右」上方，「左」「右」同一行，「没球」「白球」在其下方且同一行），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
+  - 以启动参数 `-uiTesting` 启动（不发声，并在底部显示一个 `lastSpoken` 标签），确认 `audio.status`（标签 `音频状态：静音测试`）存在、五个按钮的无障碍标签等于读音，按屏幕顺序依次点五个按钮并校验 `lastSpoken`，再点一次「左」。正常启动时没有这个标签。
+  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查状态胶囊和五个按钮都在、按钮可点、按钮的无障碍标签等于读音，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、状态在按钮上方（含状态在「起」上方）、按钮区不超过屏高 75%；「起」在「左」「右」上方，「左」「右」同一行，「没球」「白球」在其下方且同一行），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
   - `testHomeScreen`：回到主屏截一张 `home-screen` 方便看图标，不做断言（图标可能在第二页）。
 
 ## CI

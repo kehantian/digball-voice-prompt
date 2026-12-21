@@ -104,8 +104,7 @@ final class SmokeUITests: XCTestCase {
     }
 
     private func assertChromeAndButtonsVisible(_ app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["app.title"].waitForExistence(timeout: 10), "title missing")
-        XCTAssertTrue(statusElement(app).waitForExistence(timeout: 5), "audio.status missing")
+        XCTAssertTrue(statusElement(app).waitForExistence(timeout: 10), "audio.status missing")
         for (id, text) in cues {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 10), "\(id) missing")
@@ -116,12 +115,10 @@ final class SmokeUITests: XCTestCase {
     }
 
     /// CI-enforced layout: everything on screen, big buttons with side margins,
-    /// title above status above the grid, and the grid not filling the screen.
+    /// status above the grid, and the grid not filling the screen.
     private func assertLayout(_ app: XCUIApplication) {
         let window = app.windows.firstMatch.frame
-        let title = app.staticTexts["app.title"].frame
         let status = statusElement(app).frame
-        XCTAssertTrue(window.contains(title), "title \(title) outside window \(window)")
         XCTAssertTrue(window.contains(status), "status \(status) outside window \(window)")
 
         var top = CGFloat.greatestFiniteMagnitude
@@ -135,7 +132,6 @@ final class SmokeUITests: XCTestCase {
             top = min(top, frame.minY)
             bottom = max(bottom, frame.maxY)
         }
-        XCTAssertLessThanOrEqual(title.maxY, status.minY + 1, "title \(title) not above status \(status)")
         XCTAssertLessThanOrEqual(status.maxY, top, "status \(status) overlaps the buttons (top \(top))")
         XCTAssertLessThanOrEqual(bottom - top, 0.75 * window.height, "grid fills the screen: \(top)...\(bottom)")
 
@@ -145,6 +141,7 @@ final class SmokeUITests: XCTestCase {
         let right = app.buttons["cue.right"].frame
         let noBall = app.buttons["cue.noBall"].frame
         let whiteBall = app.buttons["cue.whiteBall"].frame
+        XCTAssertLessThanOrEqual(status.maxY, up.minY, "status \(status) not above justRight \(up)")
         XCTAssertLessThanOrEqual(up.maxY, left.minY, "justRight \(up) not above left \(left)")
         XCTAssertLessThanOrEqual(up.maxY, right.minY, "justRight \(up) not above right \(right)")
         XCTAssertEqual(left.midY, right.midY, accuracy: 1, "left \(left) and right \(right) not in one row")
