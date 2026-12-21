@@ -6,11 +6,8 @@ final class CueTests: XCTestCase {
         XCTAssertEqual(Cue.allCases, [.left, .right, .justRight, .noBall, .whiteBall])
     }
 
-    func testTitlesAndSpokenTexts() {
-        XCTAssertEqual(Cue.allCases.map { $0.title }, ["左", "右", "起", "没球", "白球"])
-        for cue in Cue.allCases {
-            XCTAssertEqual(cue.spokenText, cue.title)
-        }
+    func testSpokenTexts() {
+        XCTAssertEqual(Cue.allCases.map { $0.spokenText }, ["左", "右", "起", "没球", "白球"])
         XCTAssertEqual(Cue.whiteBall.spokenText, "白球")
     }
 
@@ -20,13 +17,23 @@ final class CueTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
-    func testOnlyWhiteBallHasSymbol() {
+    func testDisplays() {
+        XCTAssertEqual(Cue.justRight.display, .symbol("arrow.up", size: 44))
+        XCTAssertEqual(Cue.left.display, .symbol("arrow.left", size: 44))
+        XCTAssertEqual(Cue.right.display, .symbol("arrow.right", size: 44))
+        XCTAssertEqual(Cue.noBall.display, .text("空"))
+        XCTAssertEqual(Cue.whiteBall.display, .symbol("circle.fill", size: 44))
+    }
+
+    /// Only 没球 shows text, and its visible text differs from what is spoken.
+    func testOnlyNoBallShowsText() {
         for cue in Cue.allCases {
-            if cue == .whiteBall {
-                XCTAssertNotNil(cue.symbolName)
+            if case .text = cue.display {
+                XCTAssertEqual(cue, .noBall, "\(cue) should be symbol-only")
             } else {
-                XCTAssertNil(cue.symbolName, "\(cue) should have no symbol")
+                XCTAssertNotEqual(cue, .noBall)
             }
         }
+        XCTAssertNotEqual(Cue.noBall.display, .text(Cue.noBall.spokenText))
     }
 }

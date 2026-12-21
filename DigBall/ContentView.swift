@@ -30,12 +30,12 @@ struct ContentView: View {
             GlassEffectContainer(spacing: 8) {
                 Grid(horizontalSpacing: gridSpacing, verticalSpacing: gridSpacing) {
                     GridRow {
-                        cueButton(.left)
-                        cueButton(.right)
-                    }
-                    GridRow {
                         cueButton(.justRight)
                             .gridCellColumns(2)
+                    }
+                    GridRow {
+                        cueButton(.left)
+                        cueButton(.right)
                     }
                     GridRow {
                         cueButton(.noBall)
@@ -116,21 +116,13 @@ struct CueButton: View {
         // The release action is empty: touches play via the gesture below,
         // assistive activation (VoiceOver etc.) via the default accessibility action.
         Button(action: {}) {
-            HStack(spacing: 10) {
-                if let symbol = cue.symbolName {
-                    Image(systemName: symbol)
-                        .font(.system(size: 24, weight: .bold))
-                        .accessibilityHidden(true)  // decorative; the label says 白球
-                }
-                Text(cue.title)
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(.rect)
+            CueFace(display: cue.display)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
         }
         .buttonStyle(CueGlassButtonStyle(tint: cue.tint))
+        // Most buttons are icon-only: the spoken word is the accessibility label.
+        .accessibilityLabel(cue.spokenText)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .updating($isTouching) { _, state, _ in state = true }
@@ -144,6 +136,25 @@ struct CueButton: View {
         }
         .accessibilityAction(.default) { onPress() }
         .accessibilityIdentifier(cue.accessibilityID)
+    }
+}
+
+/// The visible glyph of a cue: either a single bold SF Symbol or a single text label.
+/// Colour (white) and shadow come from `CueGlassButtonStyle`.
+struct CueFace: View {
+    let display: CueDisplay
+
+    var body: some View {
+        switch display {
+        case .symbol(let name, let size):
+            Image(systemName: name)
+                .font(.system(size: size, weight: .bold))
+        case .text(let text):
+            Text(text)
+                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+        }
     }
 }
 

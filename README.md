@@ -12,7 +12,11 @@ A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just
   - `回退语音`（三角感叹号）：有词渲染失败、没有可用输出、引擎启动失败或 10 秒内没渲染完，部分或全部按下会用实时 TTS（有合成延迟）；
   - `静音测试`（静音喇叭）：UI 测试 / 单元测试宿主用的静音引擎，永远不发声。
   状态只由音频引擎在后台回调里更新，按下路径不读也不写它。
-- 按钮居中排成 2/1/2 的网格（左 右 / 起 / 没球 白球），最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕。「白球」用紫色玻璃加一个白色圆点（浅色底配白字看不清，石板灰已给了「没球」）。
+- 按钮居中排成 1/2/2 的网格，最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕：
+  - 第一行（横跨两列）：「起」，只显示粗体向上箭头 `arrow.up`；
+  - 第二行：「左」只显示向左箭头 `arrow.left` ｜「右」只显示向右箭头 `arrow.right`；
+  - 第三行：「没球」只显示文字「空」｜「白球」只显示一个白色圆点 `circle.fill`（紫色玻璃：浅色底配白点看不清，石板灰已给了「没球」）。
+  图标约 44 pt 粗体白色、文字 40 pt 粗体圆体，都不带其他文字。按钮显示的内容（`Cue.display`）和读出来的词（`Cue.spokenText`）互相独立；读音仍是 左 / 右 / 起 / 没球 / 白球，并且作为每个按钮的无障碍标签（VoiceOver 读的就是这个词）。
 - 浅色/深色外观各有一套明确的渐变背景，从不出现白底；动态字体最大到 accessibility2，不需要滚动。
 - App 图标：`DigBall/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`（1024×1024、RGB、无 alpha，单尺寸，深色/着色变体由系统生成）。
 
@@ -43,10 +47,10 @@ open DigBall.xcodeproj
 
 ## 测试 / Tests
 
-- `DigBallTests`：用 `MockSpeechEngine` 验证每次按下都是「先 stop 再 play(cue)」、五个词及其文本/标识符（含 `cue.whiteBall`），状态镜像（初始状态、转发变化、`play` 不改状态、静音引擎报 `静音测试`），`AudioStatus.derive` 的规则、文案和图标，纯 Swift 的开头静音检测（`PCM.leadingSilenceCount`），以及单次触摸防重放（`TouchGuard`）。作为单元测试宿主时 App 使用静音引擎。
+- `DigBallTests`：用 `MockSpeechEngine` 验证每次按下都是「先 stop 再 play(cue)」、五个词的读音/标识符（含 `cue.whiteBall`）和各自显示的图标或文字（只有「没球」显示文字「空」），状态镜像（初始状态、转发变化、`play` 不改状态、静音引擎报 `静音测试`），`AudioStatus.derive` 的规则、文案和图标，纯 Swift 的开头静音检测（`PCM.leadingSilenceCount`），以及单次触摸防重放（`TouchGuard`）。作为单元测试宿主时 App 使用静音引擎。
 - `DigBallUITests`：
-  - 以启动参数 `-uiTesting` 启动（不发声，并在底部显示一个 `lastSpoken` 标签），确认标题和 `audio.status`（标签 `音频状态：静音测试`）存在，依次点五个按钮并校验，再点一次「左」。正常启动时没有这个标签。
-  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查标题、状态胶囊和五个按钮都在、按钮可点，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、标题在状态上方、状态在按钮上方、按钮区不超过屏高 75%），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
+  - 以启动参数 `-uiTesting` 启动（不发声，并在底部显示一个 `lastSpoken` 标签），确认标题和 `audio.status`（标签 `音频状态：静音测试`）存在、五个按钮的无障碍标签等于读音，按屏幕顺序依次点五个按钮并校验 `lastSpoken`，再点一次「左」。正常启动时没有这个标签。
+  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查标题、状态胶囊和五个按钮都在、按钮可点、按钮的无障碍标签等于读音，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、标题在状态上方、状态在按钮上方、按钮区不超过屏高 75%；「起」在「左」「右」上方，「左」「右」同一行，「没球」「白球」在其下方且同一行），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
   - `testHomeScreen`：回到主屏截一张 `home-screen` 方便看图标，不做断言（图标可能在第二页）。
 
 ## CI
@@ -64,6 +68,7 @@ open DigBall.xcodeproj
 - 预渲染是否真的生效：看状态胶囊是否在几秒内从 `准备中 0/5` 变成 `已就绪 5/5`，并对照 Xcode 控制台的 `Pre-rendered …` 日志；若合成器没有送出结束缓冲，10 秒后会显示 `回退语音`。
 - **状态胶囊在真机上的实际变化**（CI 只用静音引擎，只见过 `静音测试`）：10 秒超时是否合适、慢设备上先显示 `回退语音` 再变 `已就绪` 的情况、断开/恢复音频路由后是否回到 `已就绪`。
 - 「白球」的读音是否正确。
+- 箭头/圆点/「空」在真机上的大小和观感，以及 VoiceOver 在纯图标按钮上是否读出 左 / 右 / 起 / 白球。
 - 主屏上的图标外观（含系统生成的深色/着色变体）；CI 只验证了图标被编译进包里。
 - 最小屏幕（iPhone SE / 16e）上的布局：CI 用的是第一个可用的 iPhone 模拟器；`-UIPreferredContentSizeCategoryName` 若被忽略，`screen-ax.png` 并不能证明大字号可用，需要肉眼看。
 - 来电/闹钟打断、插拔耳机或切换蓝牙后引擎是否自动恢复。

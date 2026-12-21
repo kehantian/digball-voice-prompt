@@ -1,8 +1,10 @@
 import XCTest
 
-/// (accessibility id, spoken text) for every cue, in on-screen order.
+/// (accessibility id, spoken text = accessibility label) for every cue, in on-screen
+/// order: 起 (↑) on top, 左 (←) | 右 (→) in the middle, 没球 (空) | 白球 (●) at the bottom.
 private let cues: [(String, String)] = [
-    ("cue.left", "左"), ("cue.right", "右"), ("cue.justRight", "起"),
+    ("cue.justRight", "起"),
+    ("cue.left", "左"), ("cue.right", "右"),
     ("cue.noBall", "没球"), ("cue.whiteBall", "白球"),
 ]
 
@@ -104,10 +106,12 @@ final class SmokeUITests: XCTestCase {
     private func assertChromeAndButtonsVisible(_ app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["app.title"].waitForExistence(timeout: 10), "title missing")
         XCTAssertTrue(statusElement(app).waitForExistence(timeout: 5), "audio.status missing")
-        for (id, _) in cues {
+        for (id, text) in cues {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 10), "\(id) missing")
             XCTAssertTrue(button.isHittable, "\(id) not hittable")
+            // Icon-only buttons must still expose the spoken word to VoiceOver.
+            XCTAssertEqual(button.label, text, "\(id) accessibility label")
         }
     }
 
@@ -134,5 +138,20 @@ final class SmokeUITests: XCTestCase {
         XCTAssertLessThanOrEqual(title.maxY, status.minY + 1, "title \(title) not above status \(status)")
         XCTAssertLessThanOrEqual(status.maxY, top, "status \(status) overlaps the buttons (top \(top))")
         XCTAssertLessThanOrEqual(bottom - top, 0.75 * window.height, "grid fills the screen: \(top)...\(bottom)")
+
+        // Grid order: 起 on top, 左 | 右 in the middle, 没球 | 白球 at the bottom.
+        let up = app.buttons["cue.justRight"].frame
+        let left = app.buttons["cue.left"].frame
+        let right = app.buttons["cue.right"].frame
+        let noBall = app.buttons["cue.noBall"].frame
+        let whiteBall = app.buttons["cue.whiteBall"].frame
+        XCTAssertLessThanOrEqual(up.maxY, left.minY, "justRight \(up) not above left \(left)")
+        XCTAssertLessThanOrEqual(up.maxY, right.minY, "justRight \(up) not above right \(right)")
+        XCTAssertEqual(left.midY, right.midY, accuracy: 1, "left \(left) and right \(right) not in one row")
+        XCTAssertLessThanOrEqual(left.maxX, right.minX, "left \(left) not left of right \(right)")
+        XCTAssertLessThanOrEqual(max(left.maxY, right.maxY), noBall.minY, "noBall \(noBall) not below left/right")
+        XCTAssertLessThanOrEqual(max(left.maxY, right.maxY), whiteBall.minY, "whiteBall \(whiteBall) not below left/right")
+        XCTAssertEqual(noBall.midY, whiteBall.midY, accuracy: 1, "noBall \(noBall) and whiteBall \(whiteBall) not in one row")
+        XCTAssertLessThanOrEqual(noBall.maxX, whiteBall.minX, "noBall \(noBall) not left of whiteBall \(whiteBall)")
     }
 }
