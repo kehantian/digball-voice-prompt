@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct DigBallApp: App {
     @StateObject private var player: CuePlayer
+    @Environment(\.scenePhase) private var scenePhase
     private let isUITesting: Bool
     private let systemEngine: SystemSpeechEngine?  // nil when silent
 
@@ -30,5 +31,13 @@ struct DigBallApp: App {
                 // blocking part off the main thread.
                 .onAppear { systemEngine?.prepare() }
         }
+        .onChange(of: scenePhase) { _, phase in systemEngine?.handle(.init(phase)) }
     }
+}
+
+extension OutputLifecycle.Event {
+    /// Only the background stops the output. `.inactive` (Control Center, a notification, the
+    /// app switcher) leaves it running, and on the way back from the background it already
+    /// brings the output up, before the first press is possible.
+    init(_ phase: ScenePhase) { self = phase == .background ? .background : .foreground }
 }

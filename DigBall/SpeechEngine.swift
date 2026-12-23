@@ -10,22 +10,28 @@ protocol SpeechEngine: AnyObject {
     func play(_ cue: Cue)
 }
 
-/// Real engine. Each cue is rendered once to PCM after launch and played from memory
-/// through an always-running AVAudioEngine; until a cue's buffer is ready (or if
-/// rendering failed) it falls back to live AVSpeechSynthesizer speech.
+/// Real engine. Each cue is rendered once to PCM after launch and played from memory by a
+/// `CueSampler` that the audio hardware pulls without a break for as long as the app is on
+/// screen. While that stream is down, or a cue has not been rendered (yet), a press falls back
+/// to live AVSpeechSynthesizer speech.
 @MainActor
 final class SystemSpeechEngine: SpeechEngine {
     // All lazy: creating the engine in App.init must not touch any audio API.
-    private lazy var audioEngine = AVAudioEngine()
-    private lazy var playerNode = AVAudioPlayerNode()
+    private lazy var output = AudioOutput(slotCount: Cue.allCases.count) { [weak self] in
+        self?.post(.engineStopped)
+    }
     private lazy var renderer = AVSpeechSynthesizer()  // only used for write(_:toBufferCallback:)
     private lazy var fallback = AVSpeechSynthesizer()  // only used for live speak
     private lazy var voice: AVSpeechSynthesisVoice? = SystemSpeechEngine.pickVoice()
     private var prepareStarted = false
-    private var format: AVAudioFormat?  // set once the player node is connected
-    private var buffers: [Cue: AVAudioPCMBuffer] = [:]
+    private var renderStarted = false
+    private var fallbackUsed = false  // since the last stop()
 
-    // Status only. The buffer branch of `play` never touches it.
+    private var lifecycle = OutputLifecycle()
+    /// What the hardware is playing; a new one whenever its sample rate changes.
+    private var sampler: CueSampler?
+
+    // Status only. The sampler branch of `play` never touches it.
     private(set) var status: AudioStatus = .preparing(rendered: 0, total: Cue.allCases.count)
     var onStatusChange: (@MainActor (AudioStatus) -> Void)?
     private var failed: Set<Cue> = []
@@ -39,15 +45,13 @@ final class SystemSpeechEngine: SpeechEngine {
         return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("zh") }
     }
 
-    /// Call once the UI is on screen (idempotent). The audio session calls can block,
-    /// so they run on a background queue; the rest continues on the main thread.
-    /// Until everything is ready, presses use the live TTS fallback.
+    /// Call once the UI is on screen (idempotent). Everything that can block runs on the
+    /// output's own queue. Until everything is ready, presses use the live TTS fallback.
     func prepare() {
         guard !prepareStarted else { return }
         prepareStarted = true
-        Self.activateSession { [weak self] in
-            self?.finishPrepare()
-        }
+        observeSystemAudio()
+        handle(.foreground)
         let watchdog: @Sendable () -> Void = { [weak self] in
             MainActor.assumeIsolated {
                 self?.timedOut = true
@@ -57,46 +61,21 @@ final class SystemSpeechEngine: SpeechEngine {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.renderTimeout) { watchdog() }
     }
 
-    /// nonisolated so the background closure is not main-actor-isolated.
-    private nonisolated static func activateSession(then completion: @escaping @MainActor @Sendable () -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let session = AVAudioSession.sharedInstance()
-            do {
-                try session.setCategory(.playback, mode: .default, options: [])  // ignores the silent switch
-                try? session.setPreferredIOBufferDuration(0.005)  // a preference; must not block activation
-                try session.setActive(true)
-            } catch {
-                print("Audio session setup failed: \(error)")
-            }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { completion() }
-            }
-        }
-    }
-
-    private func finishPrepare() {
-        audioEngine.attach(playerNode)
-        observeRestarts()
-        // Keeps the fallback synthesizer warm, unless a real cue is already being spoken.
-        if !fallback.isSpeaking { speakFallback("好", volume: 0) }
-        render(Cue.allCases)
-    }
-
     // MARK: Press path (synchronous, main thread)
 
     func stop() {
-        if format != nil { playerNode.stop() }  // only once the node is connected
-        if fallback.isSpeaking { fallback.stopSpeaking(at: .immediate) }
+        sampler?.stop()
+        if fallbackUsed {  // a normal press never has to ask the synthesizer
+            fallback.stopSpeaking(at: .immediate)
+            fallbackUsed = false
+        }
     }
 
     func play(_ cue: Cue) {
-        if let buffer = buffers[cue], audioEngine.isRunning {
-            playerNode.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
-            playerNode.play()
-        } else {
-            speakFallback(cue.spokenText, volume: 1)
-            resume()  // after the cue is already on its way
-        }
+        let isStreaming = lifecycle.state == .running && sampler?.isStreaming(at: CueSampler.now()) == true
+        if isStreaming, sampler?.trigger(cue.slot) == true { return }  // heard from the next IO cycle on
+        speakFallback(cue.spokenText, volume: 1)
+        if !isStreaming { handle(.pressWithoutStream) }  // after the cue is already on its way
     }
 
     private func speakFallback(_ text: String, volume: Float) {
@@ -104,9 +83,77 @@ final class SystemSpeechEngine: SpeechEngine {
         utterance.voice = voice
         utterance.volume = volume
         fallback.speak(utterance)
+        fallbackUsed = true
+    }
+
+    // MARK: Keeping the output alive
+
+    /// Feeds the lifecycle and carries out what it decides. Ignored before `prepare`.
+    func handle(_ event: OutputLifecycle.Event) {
+        guard prepareStarted else { return }
+        switch event {
+        case .background, .interruptionBegan: stop()  // or an unheard press would be played on return
+        case .mediaServicesReset: fallback = AVSpeechSynthesizer()
+        default: break
+        }
+        switch lifecycle.handle(event) {
+        case .start(let request, let fromScratch):
+            output.start(fromScratch: fromScratch) { [weak self] sampler in
+                self?.startFinished(request, sampler: sampler)
+            }
+        case .stop:
+            output.stop()
+        case nil:
+            break
+        }
+        refreshStatus()
+    }
+
+    private func startFinished(_ request: Int, sampler: CueSampler?) {
+        if let sampler { self.sampler = sampler }
+        if let delay = lifecycle.startFinished(request: request, succeeded: sampler != nil) {
+            let retry: @Sendable () -> Void = { [weak self] in
+                MainActor.assumeIsolated { self?.handle(.retry(request: request)) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { retry() }
+        }
+        refreshStatus()
+        renderCues()
+    }
+
+    /// For notifications, which arrive on any thread. Handled after the notification has
+    /// returned: the engine must not be touched from inside its own.
+    private nonisolated func post(_ event: OutputLifecycle.Event) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { self.handle(event) }
+        }
+    }
+
+    private func observeSystemAudio() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.post(.routeChanged)
+        }
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { [weak self] note in
+            if let event = OutputLifecycle.Event(interruption: note.userInfo) { self?.post(event) }
+        }
+        center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.post(.mediaServicesReset)
+        }
     }
 
     // MARK: Pre-rendering (one cue at a time)
+
+    /// Once, after the first attempt to start the output, whether it worked or not.
+    private func renderCues() {
+        guard !renderStarted else { return }
+        renderStarted = true
+        // Keeps the fallback synthesizer warm, unless a real cue is already being spoken.
+        if !fallback.isSpeaking { speakFallback("好", volume: 0) }
+        render(Cue.allCases)
+    }
 
     private func render(_ cues: [Cue]) {
         guard let cue = cues.first else { return }
@@ -140,93 +187,46 @@ final class SystemSpeechEngine: SpeechEngine {
     }
 
     private func store(_ samples: [Float], sampleRate: Double, for cue: Cue) {
-        let trimmed = Array(samples.dropFirst(PCM.leadingSilenceCount(samples)))
-        guard !trimmed.isEmpty, sampleRate > 0 else {  // cue stays on the TTS fallback
-            print("Pre-render failed for \(cue.rawValue); using live TTS")
-            markFailed(cue)
-            return
-        }
-        if format == nil {
-            // No usable output device (e.g. headless simulator): stay on TTS rather than risk an exception.
-            let output = audioEngine.outputNode.outputFormat(forBus: 0)
-            guard output.sampleRate > 0, output.channelCount > 0,
-                  let newFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
-                print("No usable audio output for \(cue.rawValue); using live TTS")
-                markFailed(cue)
-                return
+        output.add(samples, sampleRate: sampleRate, slot: cue.slot) { [weak self] added in
+            if !added {  // cue stays on the TTS fallback
+                print("Pre-render failed for \(cue.rawValue); using live TTS")
+                self?.failed.insert(cue)
             }
-            // Connect with the rendered format BEFORE starting the engine.
-            audioEngine.connect(playerNode, to: audioEngine.mainMixerNode, format: newFormat)
-            format = newFormat
-            resume()
+            self?.refreshStatus()
         }
-        // All buffers must share the connected format; a mismatching cue stays on TTS.
-        guard let format, format.sampleRate == sampleRate,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(trimmed.count)),
-              let channel = buffer.floatChannelData?[0] else {
-            print("Buffer rejected for \(cue.rawValue); using live TTS")
-            markFailed(cue)
-            return
-        }
-        for (index, sample) in trimmed.enumerated() { channel[index] = sample }
-        buffer.frameLength = AVAudioFrameCount(trimmed.count)
-        buffers[cue] = buffer
-        print("Pre-rendered \(cue.rawValue): \(trimmed.count) frames at \(sampleRate) Hz")
-        refreshStatus()
     }
 
-    private func markFailed(_ cue: Cue) {
-        failed.insert(cue)
-        refreshStatus()
-    }
-
-    // MARK: Status (never on the buffer press path)
+    // MARK: Status (never on the sampler press path)
 
     private func refreshStatus() {
-        let connected = format != nil
         let next = AudioStatus.derive(
-            total: Cue.allCases.count, rendered: buffers.count, failed: failed.count,
-            connected: connected,
-            engineRunning: connected && audioEngine.isRunning,  // no lazy engine before connecting
-            timedOut: timedOut
+            total: Cue.allCases.count, rendered: sampler?.installedCount ?? 0, failed: failed.count,
+            output: lifecycle.state, timedOut: timedOut
         )
         guard next != status else { return }
         status = next
         onStatusChange?(next)
     }
+}
 
-    // MARK: Keeping the engine alive
+private extension Cue {
+    /// Index of the cue in the sampler.
+    var slot: Int { Cue.allCases.firstIndex(of: self)! }
+}
 
-    /// (Re)start the engine if it is connected but not running.
-    private func resume() {
-        defer { refreshStatus() }  // after any restart attempt; also reflects a stopped engine
-        guard format != nil, !audioEngine.isRunning else { return }
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            audioEngine.prepare()
-            try audioEngine.start()
-        } catch {
-            print("Audio engine start failed: \(error)")
-        }
-    }
-
-    private func observeRestarts() {
-        let center = NotificationCenter.default
-        let resumeOnMain: @Sendable () -> Void = { [weak self] in
-            // Async hop: never restart the engine from inside its own notification.
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.resume() }
-            }
-        }
-        center.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: nil) { _ in
-            resumeOnMain()
-        }
-        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { _ in
-            resumeOnMain()
-        }
-        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            if raw == AVAudioSession.InterruptionType.ended.rawValue { resumeOnMain() }
+extension OutputLifecycle.Event {
+    /// From the `userInfo` of an `AVAudioSession.interruptionNotification`.
+    init?(interruption userInfo: [AnyHashable: Any]?) {
+        switch userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt {
+        case AVAudioSession.InterruptionType.ended.rawValue:
+            self = .interruptionEnded
+        case AVAudioSession.InterruptionType.began.rawValue:
+            // Lost headphones are nothing to wait out: carry on with the new route at once.
+            let reason = userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt
+            let lostRoute = AVAudioSession.InterruptionReason.routeDisconnected.rawValue
+            self = reason == lostRoute ? .engineStopped : .interruptionBegan
+        default:
+            return nil
         }
     }
 }

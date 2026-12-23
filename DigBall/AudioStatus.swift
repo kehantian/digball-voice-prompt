@@ -2,12 +2,13 @@ import Foundation
 
 /// What the status capsule shows. Pure value type (no audio, no UI) so it is unit-testable.
 enum AudioStatus: Equatable {
-    /// Pre-rendering in progress; presses use the live TTS fallback until a cue is ready.
+    /// Pre-rendering in progress, or the output is being (re)started, e.g. after returning from
+    /// the background. Presses use the live TTS fallback until cue and output are ready.
     case preparing(rendered: Int, total: Int)
     /// Every cue is pre-rendered and the engine is running: zero-latency path.
     case ready(total: Int)
-    /// Something failed (render, output device, engine start) or timed out: some or
-    /// all presses use live TTS.
+    /// Something failed (render, output device, engine start), timed out, or interrupted the
+    /// audio (e.g. a call): some or all presses use live TTS.
     case fallback
     /// Silent engine (UI tests, unit-test host): never makes a sound.
     case silent
@@ -43,5 +44,19 @@ enum AudioStatus: Equatable {
         if rendered == total && engineRunning { return .ready(total: total) }
         if timedOut { return .fallback }
         return .preparing(rendered: rendered, total: total)
+    }
+
+    /// The same rules for the state of the output. While it is being (re)started the status is
+    /// "preparing" even with every cue rendered, since presses use live TTS until it runs. The
+    /// watchdog is about cues that were never rendered, so it has no say once they all are.
+    static func derive(
+        total: Int, rendered: Int, failed: Int, output: OutputLifecycle.State, timedOut: Bool
+    ) -> AudioStatus {
+        derive(
+            total: total, rendered: rendered, failed: failed,
+            connected: output == .running || output == .failed,
+            engineRunning: output == .running,
+            timedOut: timedOut && rendered < total
+        )
     }
 }

@@ -23,6 +23,24 @@ final class AudioStatusTests: XCTestCase {
         XCTAssertEqual(derive(rendered: 0, failed: 1, connected: false, running: false), .fallback)
     }
 
+    func testDeriveFromTheOutputState() {
+        func derive(
+            _ output: OutputLifecycle.State, rendered: Int = 5, failed: Int = 0, timedOut: Bool = true
+        ) -> AudioStatus {
+            AudioStatus.derive(total: 5, rendered: rendered, failed: failed, output: output, timedOut: timedOut)
+        }
+        XCTAssertEqual(derive(.running), .ready(total: 5))
+        XCTAssertEqual(derive(.failed), .fallback)
+        // Back from the background or a route change: not ready yet, but nothing is wrong either.
+        XCTAssertEqual(derive(.starting), .preparing(rendered: 5, total: 5))
+        XCTAssertEqual(derive(.stopped), .preparing(rendered: 5, total: 5))
+        // The watchdog counts for as long as a cue is missing.
+        XCTAssertEqual(derive(.running, rendered: 3), .fallback)
+        XCTAssertEqual(derive(.running, rendered: 3, timedOut: false), .preparing(rendered: 3, total: 5))
+        XCTAssertEqual(derive(.starting, rendered: 0, timedOut: false), .preparing(rendered: 0, total: 5))
+        XCTAssertEqual(derive(.running, rendered: 4, failed: 1, timedOut: false), .fallback)
+    }
+
     func testTitles() {
         XCTAssertEqual(AudioStatus.preparing(rendered: 3, total: 5).title, "准备中 3/5")
         XCTAssertEqual(AudioStatus.ready(total: 5).title, "已就绪 5/5")
