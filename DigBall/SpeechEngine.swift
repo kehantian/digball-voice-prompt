@@ -10,14 +10,6 @@ protocol SpeechEngine: AnyObject {
     func play(_ cue: Cue)
 }
 
-/// Pure sample maths, unit-testable without audio hardware.
-enum PCM {
-    /// Number of leading samples whose magnitude is at or below `threshold`.
-    static func leadingSilenceCount(_ samples: [Float], threshold: Float = 0.005) -> Int {
-        samples.firstIndex { abs($0) > threshold } ?? samples.count
-    }
-}
-
 /// Real engine. Each cue is rendered once to PCM after launch and played from memory
 /// through an always-running AVAudioEngine; until a cue's buffer is ready (or if
 /// rendering failed) it falls back to live AVSpeechSynthesizer speech.
