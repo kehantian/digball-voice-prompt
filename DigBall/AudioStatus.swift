@@ -7,8 +7,8 @@ enum AudioStatus: Equatable {
     case preparing(rendered: Int, total: Int)
     /// Every cue is pre-rendered and the engine is running: zero-latency path.
     case ready(total: Int)
-    /// Something failed (render, output device, engine start), timed out, or interrupted the
-    /// audio (e.g. a call): some or all presses use live TTS.
+    /// Something failed (render, output device, engine start), takes too long, or interrupted the
+    /// audio (e.g. a call): some or all presses use live TTS. Not final, the engine keeps trying.
     case fallback
     /// Silent engine (UI tests, unit-test host): never makes a sound.
     case silent
@@ -33,22 +33,23 @@ enum AudioStatus: Equatable {
 
     var accessibilityLabel: String { "音频状态：" + title }
 
-    /// Rules, in order: any failure → fallback; connected but stopped engine → fallback;
-    /// everything rendered and running → ready; watchdog fired → fallback; else preparing.
+    /// Rules, in order: everything rendered and running → ready, whatever went wrong before;
+    /// any failure → fallback; connected but stopped engine → fallback; rendering takes too
+    /// long → fallback; else preparing.
     static func derive(
         total: Int, rendered: Int, failed: Int,
         connected: Bool, engineRunning: Bool, timedOut: Bool
     ) -> AudioStatus {
+        if rendered == total && engineRunning { return .ready(total: total) }
         if failed > 0 { return .fallback }
         if connected && !engineRunning { return .fallback }
-        if rendered == total && engineRunning { return .ready(total: total) }
         if timedOut { return .fallback }
         return .preparing(rendered: rendered, total: total)
     }
 
     /// The same rules for the state of the output. While it is being (re)started the status is
-    /// "preparing" even with every cue rendered, since presses use live TTS until it runs. The
-    /// watchdog is about cues that were never rendered, so it has no say once they all are.
+    /// "preparing" even with every cue rendered, since presses use live TTS until it runs.
+    /// `timedOut` is about rendering, so it has no say once every cue is rendered.
     static func derive(
         total: Int, rendered: Int, failed: Int, output: OutputLifecycle.State, timedOut: Bool
     ) -> AudioStatus {

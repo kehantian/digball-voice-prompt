@@ -1,12 +1,30 @@
 import AVFoundation
 
+/// The output as `SystemSpeechEngine` uses it. Replaced by a fake in the unit tests.
+protocol CueOutput: AnyObject, Sendable {
+    /// Brings the output up, or confirms that it is running. `completion` receives the sampler
+    /// that is being played, or nil if the output cannot run right now. `onlyIfQuiet`: it cannot
+    /// while another app is playing.
+    func start(
+        fromScratch: Bool, onlyIfQuiet: Bool, completion: @escaping @MainActor @Sendable (CueSampler?) -> Void
+    )
+    /// Stops the output and gives the audio session back, e.g. to music in another app.
+    func stop()
+    /// For an output that hangs and is being replaced: should it ever get going again, it must
+    /// neither play along nor touch the session, which is its successor's by then.
+    func abandon()
+    /// Adds the recording of one cue, for the current sampler and all later ones. One that cannot
+    /// be converted is left out: see `CueSampler.isInstalled`.
+    func add(_ recording: Recording, slot: Int, completion: @escaping @MainActor @Sendable () -> Void)
+}
+
 /// The hardware side of playback: audio session, engine, and the source node through which the
 /// engine pulls a `CueSampler`.
 ///
 /// All of it runs on one serial queue. Activating the session or starting the engine can block
 /// for hundreds of milliseconds while a Bluetooth link comes up; on the main thread that would
 /// hold up the next press.
-final class AudioOutput: @unchecked Sendable {
+final class AudioOutput: CueOutput, @unchecked Sendable {
     private enum Failure: Error { case noOutputDevice }
 
     private let queue = DispatchQueue(label: "com.kehantian.digball.audio", qos: .userInitiated)
@@ -19,7 +37,7 @@ final class AudioOutput: @unchecked Sendable {
     private var source: AVAudioSourceNode?
     private var sampler: CueSampler?
     /// As synthesized; converted again whenever the hardware's sample rate changes.
-    private var recordings: [Int: (samples: [Float], sampleRate: Double)] = [:]
+    private var recordings: [Int: Recording] = [:]
 
     /// `onEngineStopped` may be called on any thread, when the engine stops by itself.
     init(slotCount: Int, onEngineStopped: @escaping @Sendable () -> Void) {
@@ -27,18 +45,17 @@ final class AudioOutput: @unchecked Sendable {
         self.onEngineStopped = onEngineStopped
     }
 
-    /// Brings the output up, or confirms that it is running. `completion` receives the sampler
-    /// that is being played, or nil if the output cannot run right now.
-    func start(fromScratch: Bool, completion: @escaping @MainActor @Sendable (CueSampler?) -> Void) {
+    func start(
+        fromScratch: Bool, onlyIfQuiet: Bool, completion: @escaping @MainActor @Sendable (CueSampler?) -> Void
+    ) {
         queue.async {
-            let running = self.bringUp(fromScratch: fromScratch)
+            let running = self.bringUp(fromScratch: fromScratch, onlyIfQuiet: onlyIfQuiet)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { completion(running) }
             }
         }
     }
 
-    /// Stops the output and gives the audio session back, e.g. to music in another app.
     func stop() {
         queue.async {
             self.halt()
@@ -50,36 +67,32 @@ final class AudioOutput: @unchecked Sendable {
         }
     }
 
-    /// Adds the recording of one cue. `completion` receives false if it cannot be played.
-    func add(
-        _ samples: [Float], sampleRate: Double, slot: Int,
-        completion: @escaping @MainActor @Sendable (Bool) -> Void
-    ) {
+    func abandon() {
+        queue.async { self.tearDown() }
+    }
+
+    func add(_ recording: Recording, slot: Int, completion: @escaping @MainActor @Sendable () -> Void) {
         queue.async {
-            self.recordings[slot] = (samples, sampleRate)
+            self.recordings[slot] = recording
             // Without a sampler (output not up yet) it is converted when there is one.
-            let added = self.sampler.map { self.install(slot, in: $0) } ?? true
+            if let sampler = self.sampler { self.install(slot, in: sampler) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { completion(added) }
+                MainActor.assumeIsolated { completion() }
             }
         }
     }
 
     // MARK: On `queue`
 
-    private func bringUp(fromScratch: Bool) -> CueSampler? {
+    private func bringUp(fromScratch: Bool, onlyIfQuiet: Bool) -> CueSampler? {
         var isStalled = false
         if !fromScratch, let engine, let sampler, engine.isRunning {
             // Fine, e.g. after a route change that kept the hardware format.
             if sampler.isStreaming(at: CueSampler.now()) { return sampler }
             isStalled = true  // claims to run, yet nothing pulls it: do not trust that engine again
         }
-        if fromScratch || isStalled {
-            halt()
-            source = nil
-            engine = nil
-            sampler = nil
-        }
+        if onlyIfQuiet, AVAudioSession.sharedInstance().isOtherAudioPlaying { return nil }
+        if fromScratch || isStalled { tearDown() }
         do {
             halt()
             try activateSession()
@@ -104,6 +117,13 @@ final class AudioOutput: @unchecked Sendable {
     private func halt() {
         engine?.stop()
         sampler?.streamDidStop()
+    }
+
+    private func tearDown() {
+        halt()
+        source = nil
+        engine = nil
+        sampler = nil
     }
 
     private func activateSession() throws {
@@ -137,7 +157,7 @@ final class AudioOutput: @unchecked Sendable {
             throw Failure.noOutputDevice
         }
         let sampler = CueSampler(slotCount: slotCount, sampleRate: sampleRate)
-        for slot in recordings.keys.sorted() { _ = install(slot, in: sampler) }
+        for slot in recordings.keys.sorted() { install(slot, in: sampler) }
 
         if let source { engine.detach(source) }
         let source = AVAudioSourceNode(format: format, renderBlock: sampler.makeRenderBlock())
@@ -147,16 +167,15 @@ final class AudioOutput: @unchecked Sendable {
         self.sampler = sampler
     }
 
-    private func install(_ slot: Int, in sampler: CueSampler) -> Bool {
+    private func install(_ slot: Int, in sampler: CueSampler) {
         guard let recording = recordings[slot],
               let clip = PCM.clip(
                 from: recording.samples, sampleRate: recording.sampleRate, outputRate: sampler.sampleRate
-              ) else { return false }
+              ) else { return }
         sampler.install(clip, in: slot)
         let cut = Double(recording.samples.count) / recording.sampleRate - Double(clip.count) / sampler.sampleRate
         print("Cue \(slot): \(recording.sampleRate) Hz -> \(sampler.sampleRate) Hz, "
             + "\(clip.count) frames, \(Int((cut * 1000).rounded())) ms of leading silence cut")
-        return true
     }
 
     /// The figures to look at when judging latency on a device. `outputLatency` is what iOS

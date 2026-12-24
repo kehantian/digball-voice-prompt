@@ -104,6 +104,10 @@ final class CueSampler: @unchecked Sendable {
 
     var installedCount: Int { installed.load(ordering: .acquiring).nonzeroBitCount }
 
+    func isInstalled(_ slot: Int) -> Bool {
+        slot >= 0 && slot < slotCount && installed.load(ordering: .acquiring) & (1 << UInt64(slot)) != 0
+    }
+
     /// Whether an engine is pulling this sampler, i.e. whether a triggered cue will be heard.
     func isStreaming(at now: UInt64) -> Bool {
         let last = lastRender.load(ordering: .relaxed)
@@ -113,8 +117,7 @@ final class CueSampler: @unchecked Sendable {
     /// Starts a cue with the next IO cycle, in place of whatever is playing. False if it has
     /// not been installed.
     func trigger(_ slot: Int) -> Bool {
-        guard slot >= 0, slot < slotCount,
-              installed.load(ordering: .acquiring) & (1 << UInt64(slot)) != 0 else { return false }
+        guard isInstalled(slot) else { return false }
         send(UInt64(slot) + 1)
         return true
     }

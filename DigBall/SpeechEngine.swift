@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 
 @MainActor
 protocol SpeechEngine: AnyObject {
@@ -14,35 +15,41 @@ protocol SpeechEngine: AnyObject {
 /// `CueSampler` that the audio hardware pulls without a break for as long as the app is on
 /// screen. While that stream is down, or a cue has not been rendered (yet), a press falls back
 /// to live AVSpeechSynthesizer speech.
+///
+/// Nothing the system leaves out may stop this for good: `OutputLifecycle` and `RenderQueue`
+/// decide what to do about it, and `tick` asks them once a second.
 @MainActor
 final class SystemSpeechEngine: SpeechEngine {
-    // All lazy: creating the engine in App.init must not touch any audio API.
-    private lazy var output = AudioOutput(slotCount: Cue.allCases.count) { [weak self] in
-        self?.post(.engineStopped)
-    }
-    private lazy var renderer = AVSpeechSynthesizer()  // only used for write(_:toBufferCallback:)
-    private lazy var fallback = AVSpeechSynthesizer()  // only used for live speak
-    private lazy var voice: AVSpeechSynthesisVoice? = SystemSpeechEngine.pickVoice()
+    private let speech: SpeechSource
+    private let makeOutput: (_ onEngineStopped: @escaping @Sendable () -> Void) -> CueOutput
+    private let isAppActive: @MainActor () -> Bool
+    private lazy var output = newOutput()
     private var prepareStarted = false
-    private var renderStarted = false
+    private var warmedUp = false
     private var fallbackUsed = false  // since the last stop()
 
     private var lifecycle = OutputLifecycle()
     /// What the hardware is playing; a new one whenever its sample rate changes.
     private var sampler: CueSampler?
 
+    private var rendering = RenderQueue()
+    private var recordings: [Cue: Recording] = [:]
+    /// Those the output has taken over: the sampler it plays contains every usable one.
+    private var delivered: Set<Cue> = []
+
     // Status only. The sampler branch of `play` never touches it.
     private(set) var status: AudioStatus = .preparing(rendered: 0, total: Cue.allCases.count)
     var onStatusChange: (@MainActor (AudioStatus) -> Void)?
-    private var failed: Set<Cue> = []
-    private var timedOut = false
-    /// Watchdog for a synthesizer that never sends its end-of-stream buffer.
-    private static let renderTimeout: TimeInterval = 10
 
-    /// zh-CN -> any zh voice -> nil (system default). Never crashes.
-    private static func pickVoice() -> AVSpeechSynthesisVoice? {
-        if let voice = AVSpeechSynthesisVoice(language: "zh-CN") { return voice }
-        return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix("zh") }
+    /// Called in App.init, so nothing here touches any audio API yet. The parameters are for tests.
+    init(
+        speech: SpeechSource? = nil,
+        makeOutput: ((_ onEngineStopped: @escaping @Sendable () -> Void) -> CueOutput)? = nil,
+        isAppActive: (@MainActor () -> Bool)? = nil
+    ) {
+        self.speech = speech ?? SystemSpeech()
+        self.makeOutput = makeOutput ?? { AudioOutput(slotCount: Cue.allCases.count, onEngineStopped: $0) }
+        self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
     }
 
     /// Call once the UI is on screen (idempotent). Everything that can block runs on the
@@ -52,13 +59,7 @@ final class SystemSpeechEngine: SpeechEngine {
         prepareStarted = true
         observeSystemAudio()
         handle(.foreground)
-        let watchdog: @Sendable () -> Void = { [weak self] in
-            MainActor.assumeIsolated {
-                self?.timedOut = true
-                self?.refreshStatus()
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.renderTimeout) { watchdog() }
+        scheduleTick()
     }
 
     // MARK: Press path (synchronous, main thread)
@@ -66,23 +67,24 @@ final class SystemSpeechEngine: SpeechEngine {
     func stop() {
         sampler?.stop()
         if fallbackUsed {  // a normal press never has to ask the synthesizer
-            fallback.stopSpeaking(at: .immediate)
+            speech.stopSpeaking()
             fallbackUsed = false
         }
     }
 
     func play(_ cue: Cue) {
-        let isStreaming = lifecycle.state == .running && sampler?.isStreaming(at: CueSampler.now()) == true
-        if isStreaming, sampler?.trigger(cue.slot) == true { return }  // heard from the next IO cycle on
+        let isLive = self.isLive
+        if isLive, sampler?.trigger(cue.slot) == true { return }  // heard from the next IO cycle on
         speakFallback(cue.spokenText, volume: 1)
-        if !isStreaming { handle(.pressWithoutStream) }  // after the cue is already on its way
+        if !isLive { handle(.pressWithoutStream) }  // after the cue is already on its way
     }
 
+    /// Whether a press can be heard at once. The status goes by the same rule.
+    private var isLive: Bool { lifecycle.state == .running && isStreaming }
+    private var isStreaming: Bool { sampler?.isStreaming(at: CueSampler.now()) == true }
+
     private func speakFallback(_ text: String, volume: Float) {
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        utterance.volume = volume
-        fallback.speak(utterance)
+        speech.speak(text, volume: volume)
         fallbackUsed = true
     }
 
@@ -92,21 +94,34 @@ final class SystemSpeechEngine: SpeechEngine {
     func handle(_ event: OutputLifecycle.Event) {
         guard prepareStarted else { return }
         switch event {
-        case .background, .interruptionBegan: stop()  // or an unheard press would be played on return
-        case .mediaServicesReset: fallback = AVSpeechSynthesizer()
+        case .background:
+            stop()  // or an unheard press would be played on return
+            rendering.suspend()
+        case .interruptionBegan:
+            stop()
+        case .mediaServicesReset:
+            speech.reset()
+            rendering.suspend()
         default: break
         }
         switch lifecycle.handle(event) {
-        case .start(let request, let fromScratch):
-            output.start(fromScratch: fromScratch) { [weak self] sampler in
-                self?.startFinished(request, sampler: sampler)
-            }
+        case .start(let request, let fromScratch, let onlyIfQuiet, let onNewOutput):
+            if onNewOutput { replaceOutput() }
+            start(request, fromScratch: fromScratch, onlyIfQuiet: onlyIfQuiet)
         case .stop:
             output.stop()
         case nil:
             break
         }
         refreshStatus()
+    }
+
+    private func start(_ request: Int, fromScratch: Bool, onlyIfQuiet: Bool) {
+        let output = self.output
+        output.start(fromScratch: fromScratch, onlyIfQuiet: onlyIfQuiet) { [weak self, weak output] sampler in
+            guard let self, output === self.output else { return }  // too late, it has been replaced
+            self.startFinished(request, sampler: sampler)
+        }
     }
 
     private func startFinished(_ request: Int, sampler: CueSampler?) {
@@ -117,8 +132,23 @@ final class SystemSpeechEngine: SpeechEngine {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { retry() }
         }
+        rejectUnusableRecordings()
         refreshStatus()
         renderCues()
+    }
+
+    /// The output hangs in a system call, and with it everything on its queue. A new one gets a
+    /// queue and audio objects of its own.
+    private func replaceOutput() {
+        print("Audio output does not answer; starting a new one")
+        output.abandon()
+        output = newOutput()
+        delivered = []
+        for (cue, recording) in recordings { deliver(recording, for: cue) }
+    }
+
+    private func newOutput() -> CueOutput {
+        makeOutput { [weak self] in self?.post(.engineStopped) }
     }
 
     /// For notifications, which arrive on any thread. Handled after the notification has
@@ -144,64 +174,91 @@ final class SystemSpeechEngine: SpeechEngine {
         }
     }
 
+    // MARK: Once a second
+
+    private func scheduleTick() {
+        let next: @Sendable () -> Void = { [weak self] in
+            MainActor.assumeIsolated {
+                self?.tick()
+                self?.scheduleTick()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { next() }
+    }
+
+    /// Notices whatever the system did not tell or never finished. Counting ticks instead of
+    /// setting timers has the advantage that time spent suspended does not count.
+    func tick() {
+        let isWorking = isStreaming && delivered.count == recordings.count
+        handle(.tick(isActive: isAppActive(), isWorking: isWorking))
+        switch rendering.tick(quietFor: speech.quietFor) {
+        case .render(let job): render(job)
+        case .stopWaiting: speech.finishRendering()
+        case nil: break
+        }
+        refreshStatus()
+    }
+
     // MARK: Pre-rendering (one cue at a time)
 
-    /// Once, after the first attempt to start the output, whether it worked or not.
+    /// After the first attempt to start the output, whether it worked or not, and after each
+    /// return from the background.
     private func renderCues() {
-        guard !renderStarted else { return }
-        renderStarted = true
-        // Keeps the fallback synthesizer warm, unless a real cue is already being spoken.
-        if !fallback.isSpeaking { speakFallback("好", volume: 0) }
-        render(Cue.allCases)
+        guard lifecycle.state != .stopped else { return }  // the answer came too late
+        if !warmedUp {
+            warmedUp = true
+            // Keeps the fallback synthesizer warm, unless a real cue is already being spoken.
+            if !speech.isSpeaking { speakFallback("好", volume: 0) }
+        }
+        if let job = rendering.resume() { render(job) }
     }
 
-    private func render(_ cues: [Cue]) {
-        guard let cue = cues.first else { return }
-        let utterance = AVSpeechUtterance(string: cue.spokenText)
-        utterance.voice = voice
-        Self.write(utterance, with: renderer) { [weak self] samples, sampleRate in
-            self?.store(samples, sampleRate: sampleRate, for: cue)
-            self?.render(Array(cues.dropFirst()))
+    private func render(_ job: RenderQueue.Job) {
+        speech.render(
+            job.cue.spokenText, voice: job.voice, withNewSynthesizer: job.needsNewSynthesizer
+        ) { [weak self] recording in
+            self?.rendered(job, recording)
         }
     }
 
-    /// nonisolated so the buffer callback is not main-actor-isolated: the synthesizer
-    /// may call it on any thread. Samples are copied out under a lock and handed to
-    /// the main actor once, when the zero-length end-of-stream buffer arrives.
-    private nonisolated static func write(
-        _ utterance: AVSpeechUtterance,
-        with synthesizer: AVSpeechSynthesizer,
-        completion: @escaping @MainActor @Sendable ([Float], Double) -> Void
-    ) {
-        let collector = SampleCollector()
-        synthesizer.write(utterance) { buffer in
-            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
-            if pcm.frameLength > 0 {
-                collector.append(pcm)
-            } else if let result = collector.finish() {
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { completion(result.samples, result.sampleRate) }
-                }
-            }
+    private func rendered(_ job: RenderQueue.Job, _ recording: Recording?) {
+        if let recording {
+            recordings[job.cue] = recording
+            deliver(recording, for: job.cue)
+        }
+        if let next = rendering.finish(job, succeeded: recording != nil) { render(next) }
+        refreshStatus()
+    }
+
+    private func deliver(_ recording: Recording, for cue: Cue) {
+        let output = self.output
+        output.add(recording, slot: cue.slot) { [weak self, weak output] in
+            guard let self, output === self.output else { return }
+            self.delivered.insert(cue)
+            self.rejectUnusableRecordings()
+            self.refreshStatus()
         }
     }
 
-    private func store(_ samples: [Float], sampleRate: Double, for cue: Cue) {
-        output.add(samples, sampleRate: sampleRate, slot: cue.slot) { [weak self] added in
-            if !added {  // cue stays on the TTS fallback
-                print("Pre-render failed for \(cue.rawValue); using live TTS")
-                self?.failed.insert(cue)
-            }
-            self?.refreshStatus()
+    /// What the sampler lacks although the output has it cannot be converted to the hardware's
+    /// sample rate. The cue would stay on live TTS for good, so make another recording.
+    private func rejectUnusableRecordings() {
+        guard lifecycle.state == .running, let sampler else { return }
+        for cue in delivered where !sampler.isInstalled(cue.slot) {
+            delivered.remove(cue)
+            recordings[cue] = nil
+            rendering.reject(cue)
         }
     }
 
     // MARK: Status (never on the sampler press path)
 
     private func refreshStatus() {
+        // An output that runs but does not stream is as good as one that is still starting.
+        let output = lifecycle.state == .running && !isStreaming ? .starting : lifecycle.state
         let next = AudioStatus.derive(
-            total: Cue.allCases.count, rendered: sampler?.installedCount ?? 0, failed: failed.count,
-            output: lifecycle.state, timedOut: timedOut
+            total: Cue.allCases.count, rendered: sampler?.installedCount ?? recordings.count,
+            failed: rendering.failedCount, output: output, timedOut: rendering.isLate
         )
         guard next != status else { return }
         status = next
@@ -228,46 +285,6 @@ extension OutputLifecycle.Event {
         default:
             return nil
         }
-    }
-}
-
-/// Accumulates the synthesizer's callback buffers as mono Float samples.
-private final class SampleCollector: @unchecked Sendable {
-    private let lock = NSLock()
-    private var samples: [Float] = []
-    private var sampleRate: Double = 0
-    private var finished = false
-    private var broken = false
-
-    func append(_ pcm: AVAudioPCMBuffer) {
-        let count = Int(pcm.frameLength)
-        let stride = pcm.stride
-        var chunk = [Float](repeating: 0, count: count)
-        // First channel only; voices may deliver Float32, Int16 or Int32.
-        if let data = pcm.floatChannelData?[0] {
-            for i in 0..<count { chunk[i] = data[i * stride] }
-        } else if let data = pcm.int16ChannelData?[0] {
-            for i in 0..<count { chunk[i] = Float(data[i * stride]) / 32768 }
-        } else if let data = pcm.int32ChannelData?[0] {
-            for i in 0..<count { chunk[i] = Float(data[i * stride]) / 2_147_483_648 }
-        } else {
-            return
-        }
-        lock.lock()
-        defer { lock.unlock() }
-        // A mid-stream format change cannot be concatenated: give up (cue stays on TTS).
-        if sampleRate != 0, sampleRate != pcm.format.sampleRate { broken = true }
-        sampleRate = pcm.format.sampleRate
-        samples += chunk
-    }
-
-    /// Returns the collected samples the first time it is called, nil afterwards.
-    func finish() -> (samples: [Float], sampleRate: Double)? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !finished else { return nil }
-        finished = true
-        return (broken ? [] : samples, sampleRate)
     }
 }
 

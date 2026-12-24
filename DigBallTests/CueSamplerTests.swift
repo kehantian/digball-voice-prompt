@@ -137,10 +137,12 @@ final class CueSamplerTests: XCTestCase {
         XCTAssertFalse(sampler.trigger(1))
         XCTAssertFalse(sampler.trigger(-1))
         XCTAssertFalse(sampler.trigger(5))
+        XCTAssertEqual((-1...5).filter(sampler.isInstalled), [0])
         assertEqual(render(sampler), level(0, frames: cycle))
 
         sampler.install(level(0.25, frames: 240), in: 1)  // while the stream is running
         XCTAssertEqual(sampler.installedCount, 2)
+        XCTAssertEqual((-1...5).filter(sampler.isInstalled), [0, 1])
         XCTAssertTrue(sampler.trigger(1))
         assertEqual(render(sampler), level(0.25, frames: cycle))
     }

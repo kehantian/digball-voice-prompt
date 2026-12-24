@@ -23,6 +23,14 @@ final class AudioStatusTests: XCTestCase {
         XCTAssertEqual(derive(rendered: 0, failed: 1, connected: false, running: false), .fallback)
     }
 
+    /// An old failure must not outlive its cause: with every cue there and the output running,
+    /// every press is fast.
+    func testReadyWinsOverWhateverWentWrongBefore() {
+        XCTAssertEqual(derive(rendered: 5, failed: 1, connected: true, running: true), .ready(total: 5))
+        XCTAssertEqual(derive(rendered: 5, failed: 5, connected: true, running: true, timedOut: true), .ready(total: 5))
+        XCTAssertEqual(derive(rendered: 5, failed: 1, connected: true, running: false), .fallback)
+    }
+
     func testDeriveFromTheOutputState() {
         func derive(
             _ output: OutputLifecycle.State, rendered: Int = 5, failed: Int = 0, timedOut: Bool = true
