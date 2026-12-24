@@ -143,15 +143,16 @@ struct CueGlassButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-            .glassEffect(
-                .regular.tint(.white.opacity(0.16)).interactive(),
-                in: .rect(cornerRadius: cornerRadius)
-            )
+            // Inside the glass content, so the hairline moves with the interactive glass.
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(.white.opacity(0.30), lineWidth: 1)
                     .allowsHitTesting(false)
             }
+            .glassEffect(
+                .regular.tint(.white.opacity(0.16)).interactive(),
+                in: .rect(cornerRadius: cornerRadius, style: .continuous)
+            )
     }
 }
 
