@@ -44,14 +44,11 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background {
-            // Never white: a saturated, fairly dark backdrop in both appearances,
-            // so the tinted glass and its white labels always have contrast.
-            LinearGradient(
-                colors: [Palette.backgroundTop, Palette.backgroundBottom],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            // Pure black in every appearance (KT: 黑底, 黑白).
+            Color.black.ignoresSafeArea()
         }
+        // Dark glass on black also in light mode: the light variant would read as white panels.
+        .preferredColorScheme(.dark)
         .overlay(alignment: .bottom) {
             if showsLastSpoken {  // only with -uiTesting
                 Text(player.lastSpoken ?? "-")
@@ -78,19 +75,6 @@ struct ContentView: View {
     }
 }
 
-/// Explicit colours for both appearances (no reliance on system white/near-white).
-enum Palette {
-    static let backgroundTop = dynamic(light: (0.22, 0.20, 0.62), dark: (0.07, 0.06, 0.26))
-    static let backgroundBottom = dynamic(light: (0.03, 0.42, 0.50), dark: (0.01, 0.17, 0.22))
-
-    private static func dynamic(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
-        Color(uiColor: UIColor { traits in
-            let c = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
-        })
-    }
-}
-
 /// One Liquid Glass cue button. `onPress` fires exactly once per touch, the moment
 /// the finger goes down: a zero-distance drag gesture reports touch-down, and
 /// `TouchGuard` swallows every later event of the same touch (moving, sliding off
@@ -111,7 +95,7 @@ struct CueButton: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(.rect)
         }
-        .buttonStyle(CueGlassButtonStyle(tint: cue.tint))
+        .buttonStyle(CueGlassButtonStyle())
         // Most buttons are icon-only: the spoken word is the accessibility label.
         .accessibilityLabel(cue.spokenText)
         .simultaneousGesture(
@@ -149,48 +133,51 @@ struct CueFace: View {
     }
 }
 
-/// Liquid Glass look only; it does not trigger playback (see `CueButton`).
+/// Monochrome Liquid Glass look only; it does not trigger playback (see `CueButton`).
+/// Untinted glass over pure black has nothing to refract and almost disappears, so the
+/// glass gets a faint white tint and a thin white hairline: grey panels, white glyphs, no hue.
 struct CueGlassButtonStyle: ButtonStyle {
-    let tint: Color
     var cornerRadius: CGFloat = 28
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white)
             .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-            .glassEffect(.regular.tint(tint).interactive(), in: .rect(cornerRadius: cornerRadius))
+            .glassEffect(
+                .regular.tint(.white.opacity(0.16)).interactive(),
+                in: .rect(cornerRadius: cornerRadius)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(.white.opacity(0.30), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
-/// Compact Liquid Glass capsule at the top of the screen. Symbol shape and text differ for
-/// every state, so the meaning never depends on colour alone.
+/// Compact monochrome Liquid Glass capsule at the top of the screen. Symbol shape and text
+/// differ for every state, so the states are told apart without any colour.
 struct AudioStatusBadge: View {
     let status: AudioStatus
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: status.symbolName)
-                .foregroundStyle(symbolColor)
             Text(status.title)
-                .foregroundStyle(.white)
         }
+        .foregroundStyle(.white)
         .font(.subheadline.weight(.semibold).monospacedDigit())
         .lineLimit(1)
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.regular.tint(.white.opacity(0.12)), in: .capsule)
+        .overlay {
+            Capsule()
+                .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status.accessibilityLabel)
         .accessibilityIdentifier("audio.status")
-    }
-
-    /// Light, saturated colours: readable on the glass over the dark gradient.
-    private var symbolColor: Color {
-        switch status {
-        case .preparing: return Color(red: 1.00, green: 0.80, blue: 0.25)  // amber
-        case .ready: return Color(red: 0.40, green: 0.92, blue: 0.50)  // green
-        case .fallback: return Color(red: 1.00, green: 0.55, blue: 0.20)  // orange
-        case .silent: return Color(red: 0.72, green: 0.80, blue: 1.00)  // light slate-blue
-        }
     }
 }

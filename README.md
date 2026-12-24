@@ -15,9 +15,9 @@ A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just
 - 按钮居中排成 1/2/2 的网格，最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕：
   - 第一行（横跨两列）：「起」，只显示粗体向上箭头 `arrow.up`；
   - 第二行：「左」只显示向左箭头 `arrow.left` ｜「右」只显示向右箭头 `arrow.right`；
-  - 第三行：「没球」只显示文字「空」｜「白球」只显示一个白色圆点 `circle.fill`（紫色玻璃：浅色底配白点看不清，石板灰已给了「没球」）。
+  - 第三行：「没球」只显示文字「空」｜「白球」只显示一个白色圆点 `circle.fill`。
   图标约 44 pt 粗体白色、文字 40 pt 粗体圆体，都不带其他文字。按钮显示的内容（`Cue.display`）和读出来的词（`Cue.spokenText`）互相独立；读音仍是 左 / 右 / 起 / 没球 / 白球，并且作为每个按钮的无障碍标签（VoiceOver 读的就是这个词）。
-- 浅色/深色外观各有一套明确的渐变背景，从不出现白底；动态字体最大到 accessibility2，不需要滚动。
+- 整个界面黑白：浅色/深色外观都是纯黑背景（铺满含安全区），App 固定用深色外观；五个按钮和状态胶囊都是不带颜色的灰白 Liquid Glass（淡白色玻璃加一圈细白边，在黑底上轮廓清楚），图标、文字一律白色，状态只靠符号形状和文字区分；动态字体最大到 accessibility2，不需要滚动。
 - App 图标：`DigBall/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`（1024×1024、RGB、无 alpha，单尺寸，深色/着色变体由系统生成）。
 
 - iPhone、竖屏、最低 iOS 26.0（Liquid Glass），SwiftUI + AVFoundation，无第三方依赖。
