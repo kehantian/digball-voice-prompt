@@ -103,8 +103,13 @@ final class SmokeUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "audio.status").firstMatch
     }
 
+    private func gameElement(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "mini.game").firstMatch
+    }
+
     private func assertChromeAndButtonsVisible(_ app: XCUIApplication) {
         XCTAssertTrue(statusElement(app).waitForExistence(timeout: 10), "audio.status missing")
+        XCTAssertTrue(gameElement(app).waitForExistence(timeout: 10), "mini.game missing")
         for (id, text) in cues {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 10), "\(id) missing")
@@ -114,8 +119,8 @@ final class SmokeUITests: XCTestCase {
         }
     }
 
-    /// CI-enforced layout: everything on screen, big buttons with side margins,
-    /// status above the grid, and the grid not filling the screen.
+    /// CI-enforced layout: everything on screen, big buttons with side margins, status above
+    /// the mini-game above the grid, and the grid not filling the screen.
     private func assertLayout(_ app: XCUIApplication) {
         let window = app.windows.firstMatch.frame
         let status = statusElement(app).frame
@@ -134,6 +139,15 @@ final class SmokeUITests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(status.maxY, top, "status \(status) overlaps the buttons (top \(top))")
         XCTAssertLessThanOrEqual(bottom - top, 0.75 * window.height, "grid fills the screen: \(top)...\(bottom)")
+
+        // The mini-game in between: large enough to be taken for the main thing, and not in the
+        // way of a button.
+        let game = gameElement(app).frame
+        XCTAssertTrue(window.contains(game), "game \(game) outside window \(window)")
+        XCTAssertLessThanOrEqual(status.maxY, game.minY, "game \(game) overlaps the status \(status)")
+        XCTAssertLessThanOrEqual(game.maxY, top, "game \(game) overlaps the buttons (top \(top))")
+        XCTAssertGreaterThanOrEqual(game.height, 110, "game too low: \(game)")
+        XCTAssertGreaterThanOrEqual(game.width, 0.9 * app.buttons["cue.justRight"].frame.width, "game too narrow: \(game)")
 
         // Grid order: 起 on top, 左 | 右 in the middle, 没球 | 白球 at the bottom.
         let up = app.buttons["cue.justRight"].frame

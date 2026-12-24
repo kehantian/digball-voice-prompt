@@ -1,8 +1,8 @@
 # 挖球助手 (DigBall)
 
-线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮（↑ / ← / → / 空 / ●），手指一按下就立刻用中文语音分别读出 **起 / 左 / 右 / 没球 / 白球**；再按会打断上一句。
+线下游戏「蒙眼挖球」的陪玩小工具：一屏五个大按钮（↑ / ← / → / 空 / ●），手指一按下就立刻用中文语音分别读出 **起 / 左 / 右 / 没球 / 白球**；再按会打断上一句。上方有一个跟着按键走的黑白小游戏，整个 App 看上去就是一台复古掌机。
 
-A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just right / no ball / white ball). The cue is spoken in Chinese the moment a finger touches a button; a new press interrupts the previous cue.
+A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just right / no ball / white ball). The cue is spoken in Chinese the moment a finger touches a button; a new press interrupts the previous cue. A black-and-white mini-game above the buttons reacts to every press, so the app looks like a retro handheld.
 
 ## 界面 / Screen
 
@@ -16,17 +16,35 @@ A tiny one-screen iPhone app: five big Liquid Glass buttons (left / right / just
   除了 `已就绪` 和 `静音测试`，没有哪个状态是终点。App 在屏幕上时每秒检查一次（`SystemSpeechEngine.tick`），系统没通知、没回应或中途断掉的都由它补救，恢复后胶囊自己回到 `已就绪 5/5`：
   - 合成器 4 秒没有反应、有声音却不给结束缓冲、或结果不可用：换一个新的合成器重来，连续两次失败再换另一个普通话语音；失败的词排到最后，间隔越拉越长（最多 30 秒），但不放弃（`RenderQueue`）；
   - 输出启动失败、或被打断后没人通知「结束」：每 5 秒再试一次（被打断时，只在没有别的 App 播放时才拿回来）；启动 10 秒没有返回就换一个新的输出；流断了 5 秒就重启（`OutputLifecycle`）。
-- 按钮居中排成 1/2/2 的网格，最宽 420 pt、每个 112 pt 高，四周留白，不铺满屏幕：
-  - 第一行（横跨两列）：「起」，只显示粗体向上箭头 `arrow.up`；
+- 状态胶囊下面是黑白小游戏，见下一节。
+- 按钮在小游戏下面排成 1/2/2 的网格，最宽 420 pt、每个 112 pt 高（只有开了「放大显示」的小屏 iPhone 是 100 pt），四周留白，不铺满屏幕：
+  - 第一行（横跨两列）：「起」，只显示向上箭头 `arrow.up`；
   - 第二行：「左」只显示向左箭头 `arrow.left` ｜「右」只显示向右箭头 `arrow.right`；
-  - 第三行：「没球」只显示文字「空」｜「白球」只显示一个白色圆点 `circle.fill`。
-  图标约 44 pt 粗体白色、文字 40 pt 粗体圆体，都不带其他文字。按钮显示的内容（`Cue.display`）和读出来的词（`Cue.spokenText`）互相独立；读音仍是 左 / 右 / 起 / 没球 / 白球，并且作为每个按钮的无障碍标签（VoiceOver 读的就是这个词）。
-- 整个界面黑白：浅色/深色外观都是纯黑背景（铺满含安全区），App 固定用深色外观；五个按钮和状态胶囊都是不带颜色的灰白 Liquid Glass（淡白色玻璃加一圈细白边，在黑底上轮廓清楚），图标、文字一律白色，状态只靠符号形状和文字区分；动态字体最大到 accessibility2，不需要滚动。
+  - 第三行：「没球」只显示文字「空」｜「白球」只显示一个圆点 `circle.fill`。
+  三个箭头和圆点只有 12 pt、「空」15 pt（之前是 44 / 40 pt），60% 白，像掌机按键上印的小字，旁人很难注意到；整个大按钮仍然都能按。按钮显示的内容（`Cue.display`）和读出来的词（`Cue.spokenText`）互相独立；读音仍是 左 / 右 / 起 / 没球 / 白球，并且作为每个按钮的无障碍标签（VoiceOver 读的就是这个词）。
+- 整个界面黑白：浅色/深色外观都是纯黑背景（铺满含安全区），App 固定用深色外观；五个按钮和状态胶囊都是不带颜色的灰白 Liquid Glass（淡白色玻璃加一圈细白边，在黑底上轮廓清楚），图标、文字只有白和灰，状态只靠符号形状和文字区分；动态字体最大到 accessibility2，不需要滚动。
 - App 图标：`DigBall/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`（1024×1024、RGB、无 alpha，单尺寸，深色/着色变体由系统生成）。
 
 - iPhone、竖屏、最低 iOS 26.0（Liquid Glass），SwiftUI + AVFoundation，无第三方依赖。
 - 语音用系统 `AVSpeechSynthesizer`（zh-CN）预先合成，`AVAudioEngine` 播放；音频会话为 `.playback`（预期静音拨片打开时也出声）。
 - 只通过 TestFlight 内部测试分发，不上架 App Store；仓库里没有签名、上传或任何密钥。
+
+## 小游戏 / Mini-game
+
+一个像素风的黑白太空射击游戏（黑、两级灰、白），让旁人以为只是在玩掌机。按键是给别人的提示，和游戏里发生什么无关，所以规则是反过来定的：**怎么按都像在认真玩**。
+
+| 按钮 | 提示音 | 游戏里 |
+|---|---|---|
+| ← / → | 左 / 右 | 飞船侧移一格，机身倾斜、带残影，到位立刻补一枪；没有边界，再往边上走就是整个世界跟着滚动 |
+| ↑ | 起 | 喷火跃起，同时三连射，星空拉成流线；在空中再按会继续往上 |
+| 空 | 没球 | 冲击波清掉附近的敌人，并留下约 2 秒护盾 |
+| ● | 白球 | 发射一颗大白球，撞上敌阵就炸开一片 |
+
+- 每次按下，下一帧（最多约 33 ms）就看得到反应，过关、刚被撞、「GAME OVER」时也一样。
+- 不按也自己玩：飞船每秒开一枪，敌阵摆动、俯冲、自己靠过来，分数、最高分、三颗心和关卡都在变。敌人快打完时下一关就补上，屏幕不会空；心掉光了显示「GAME OVER」，1.6 秒后自动重开，按任意键马上重开。
+- 不影响出声：`press` 里第一句仍是同步的 `player.play(cue)`，之后才改几个数字（Linux 上实测约 0.1 µs）。画面每秒 30 帧，每帧计算约 25 µs（同上，不含 SwiftUI 绘制）；没有音效，不碰音频代码，也不会让按钮重新布局。App 不在前台（`scenePhase != .active`）时完全停下。
+- 只是装饰，不接收触摸（无障碍标识 `mini.game`）。高度用状态胶囊和按钮剩下的空间，最多是宽度的 3/4：常见 iPhone 约 256–266 pt，iPhone SE 约 193 pt，最小的屏幕配最大字号约 112 pt。
+- 代码：`MiniGame`（纯逻辑、值类型，同样的种子和按键总是同样的结果）→ `MiniGameScreen`（画成四级灰度的像素）→ `MiniGameView`（`TimelineView` + `Canvas`，只把像素搬上屏幕）。以 `-uiTesting` / `-silentAudio` 启动时是一张固定的静止画面，截图每次一样，XCUITest 也不用等动画停下。
 
 ## 为什么几乎零延迟 / Why near-zero latency
 
@@ -96,9 +114,11 @@ open DigBall.xcodeproj
   - `RenderQueueTests`、`SpeechSourceTests`：合成器不回应、不给结束缓冲、先来一个空缓冲、结果为空或格式不对、中途离开 App、结果迟到时，渲染都会继续下去。
   - `SpeechEngineTests`：真实的 `SystemSpeechEngine` 和 `CuePlayer` 配上假的合成器和输出，逐条重现胶囊曾经卡住的情形；最后用 400 组随机的事件和故障验证：只要系统恢复正常，胶囊就会自己回到 `已就绪`，而且这时每次按下都走快路径。
   - `PCMTests`：静音裁剪（小杂点、轻声语音、轻辅音、起始淡入）和采样率转换（音高、音量、时长不变，没有多余的前导）。
+  - `MiniGameTests`：五个按钮各自的效果；连按同一方向也不出屏幕；得分、命中、碰撞只掉一颗心、护盾、过关、「GAME OVER」自动重开和按键重开；时间步进（帧率不同结果相同、帧抖动、从后台回来的大间隔、NaN）；同种子同结果；不按键玩几分钟，以及随机按键、帧时间和高度下始终正常。
+  - `MiniGameScreenTests`、`MiniGameModelTests`：任何情形下每次按下都在下一帧看得出来；分数清晰可读；像素对齐到所有 iPhone 的屏幕；离谱的尺寸也不会崩溃；静止画面每次相同。
 - `DigBallUITests`：
   - 以启动参数 `-uiTesting` 启动（不发声，并在底部显示一个 `lastSpoken` 标签），确认 `audio.status`（标签 `音频状态：静音测试`）存在、五个按钮的无障碍标签等于读音，按屏幕顺序依次点五个按钮并校验 `lastSpoken`，再点一次「左」。正常启动时没有这个标签。
-  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查状态胶囊和五个按钮都在、按钮可点、按钮的无障碍标签等于读音，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、状态在按钮上方（含状态在「起」上方）、按钮区不超过屏高 75%；「起」在「左」「右」上方，「左」「右」同一行，「没球」「白球」在其下方且同一行），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
+  - 三个截图测试以 `-silentAudio` 启动（真实界面、不发声），检查状态胶囊、小游戏和五个按钮都在、按钮可点、按钮的无障碍标签等于读音，并做布局断言（都在窗口内、按钮至少 100 pt 高且离左右边至少 16 pt、状态在按钮上方（含状态在「起」上方）、小游戏夹在两者之间且至少 110 pt 高、按钮区不超过屏高 75%；「起」在「左」「右」上方，「左」「右」同一行，「没球」「白球」在其下方且同一行），然后截图：浅色 `simulator-screen`、深色 `dark-simulator-screen`、最大无障碍字号 `ax-simulator-screen`。
   - `testHomeScreen`：回到主屏截一张 `home-screen` 方便看图标，不做断言（图标可能在第二页）。
 
 ## CI
@@ -118,7 +138,9 @@ open DigBall.xcodeproj
 - 预渲染是否真的生效：看状态胶囊是否在几秒内从 `准备中 0/5` 变成 `已就绪 5/5`，并对照 Xcode 控制台的 `Cue 0: 22050.0 Hz -> 48000.0 Hz, …` 日志（0–4 依次为 左 / 右 / 起 / 没球 / 白球）；若合成器不回应、不给结束缓冲或结果不可用，控制台会出现 `The synthesizer …`、`Nothing usable for … from <语音标识>` 日志，App 会自动重试。默认语音若无法预渲染（据了解 Siri 语音就是这样），五个词会改用另一个普通话语音，听起来会和之前不同。
 - **状态胶囊在真机上的实际变化**（CI 只用静音引擎，只见过 `静音测试`）：各个等待时间是否合适、断开/恢复音频路由或回到前台后是否很快回到 `已就绪`；输出没有回应时控制台会出现 `Audio output does not answer`。
 - 「白球」的读音是否正确。
-- 箭头/圆点/「空」在真机上的大小和观感，以及 VoiceOver 在纯图标按钮上是否读出 左 / 右 / 起 / 白球。
+- 12 pt 箭头/圆点和 15 pt「空」在真机上是否够隐蔽、自己又认得出，以及 VoiceOver 在纯图标按钮上是否读出 左 / 右 / 起 / 白球。
+- **小游戏在真机上的样子**：是否流畅、像素边缘是否清晰、按下后的反应是否够快够明显，长时间开着对耗电和发热的影响，从后台回来是否接着动（CI 只见过静止画面）。
+- 小游戏运行时按下到出声是否和上一版一样快（代码上只多了出声之后的几次赋值，但没有实测）。
 - 主屏上的图标外观（含系统生成的深色/着色变体）；CI 只验证了图标被编译进包里。
 - 最小屏幕（iPhone SE / 16e）上的布局：CI 用的是第一个可用的 iPhone 模拟器；`-UIPreferredContentSizeCategoryName` 若被忽略，`screen-ax.png` 并不能证明大字号可用，需要肉眼看。
 - 来电/闹钟/Siri 打断、连接或摘下 AirPods、锁屏或切到后台再回来之后，输出是否自动恢复，且第一次按下不再落到实时 TTS；进入后台后是否停止输出、其他 App 的音乐能否继续。

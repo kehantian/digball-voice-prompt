@@ -17,12 +17,13 @@ final class CueTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
+    /// Tiny (KT: 把三个箭头搞得非常小), so that they are not taken for cues.
     func testDisplays() {
-        XCTAssertEqual(Cue.justRight.display, .symbol("arrow.up", size: 44))
-        XCTAssertEqual(Cue.left.display, .symbol("arrow.left", size: 44))
-        XCTAssertEqual(Cue.right.display, .symbol("arrow.right", size: 44))
-        XCTAssertEqual(Cue.noBall.display, .text("空"))
-        XCTAssertEqual(Cue.whiteBall.display, .symbol("circle.fill", size: 44))
+        XCTAssertEqual(Cue.justRight.display, .symbol("arrow.up", size: 12))
+        XCTAssertEqual(Cue.left.display, .symbol("arrow.left", size: 12))
+        XCTAssertEqual(Cue.right.display, .symbol("arrow.right", size: 12))
+        XCTAssertEqual(Cue.noBall.display, .text("空", size: 15))
+        XCTAssertEqual(Cue.whiteBall.display, .symbol("circle.fill", size: 12))
     }
 
     /// Only 没球 shows text, and its visible text differs from what is spoken.
@@ -34,6 +35,6 @@ final class CueTests: XCTestCase {
                 XCTAssertNotEqual(cue, .noBall)
             }
         }
-        XCTAssertNotEqual(Cue.noBall.display, .text(Cue.noBall.spokenText))
+        XCTAssertNotEqual(Cue.noBall.display, .text(Cue.noBall.spokenText, size: 15))
     }
 }

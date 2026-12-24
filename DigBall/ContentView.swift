@@ -3,45 +3,39 @@ import UIKit
 
 struct ContentView: View {
     @ObservedObject var player: CuePlayer
+    let game: MiniGameModel
     var showsLastSpoken = false
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var tapCount = 0
 
-    private let buttonHeight: CGFloat = 112
     private let gridSpacing: CGFloat = 14
+    private let margin: CGFloat = 24
+    private let maxWidth: CGFloat = 420
 
     var body: some View {
-        VStack(spacing: 0) {
-            AudioStatusBadge(status: player.audioStatus)
+        GeometryReader { proxy in
+            // Lower only on a small iPhone with Display Zoom, for the sake of the game.
+            let buttonHeight: CGFloat = proxy.size.height < 600 ? 100 : 112
+            let width = min(proxy.size.width - 2 * margin, maxWidth)
 
-            Spacer(minLength: 20)
-
-            // Container spacing (8) is below the gap (14), so the glass shapes never merge.
-            GlassEffectContainer(spacing: 8) {
-                Grid(horizontalSpacing: gridSpacing, verticalSpacing: gridSpacing) {
-                    GridRow {
-                        cueButton(.justRight)
-                            .gridCellColumns(2)
-                    }
-                    GridRow {
-                        cueButton(.left)
-                        cueButton(.right)
-                    }
-                    GridRow {
-                        cueButton(.noBall)
-                        cueButton(.whiteBall)
-                    }
-                }
+            VStack(spacing: 0) {
+                AudioStatusBadge(status: player.audioStatus)
+                flexibleGap
+                // Gets what the badge and the buttons leave, up to the shape of an old 4:3 screen.
+                MiniGameView(model: game)
+                    .frame(maxWidth: maxWidth, maxHeight: max(width * 0.75, 0))
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+                flexibleGap
+                buttons(height: buttonHeight)
+                flexibleGap
             }
-            .frame(maxWidth: 420)
-
-            Spacer(minLength: 20)
+            .padding(.horizontal, margin)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background {
             // Pure black in every appearance (KT: 黑底, 黑白).
@@ -64,13 +58,40 @@ struct ContentView: View {
         }
     }
 
-    private func cueButton(_ cue: Cue) -> some View {
+    /// Shares out the space that is left over, after everything else has got what it wants.
+    private var flexibleGap: some View {
+        Spacer(minLength: 0).layoutPriority(-1)
+    }
+
+    private func buttons(height: CGFloat) -> some View {
+        // Container spacing (8) is below the gap (14), so the glass shapes never merge.
+        GlassEffectContainer(spacing: 8) {
+            Grid(horizontalSpacing: gridSpacing, verticalSpacing: gridSpacing) {
+                GridRow {
+                    cueButton(.justRight, height: height)
+                        .gridCellColumns(2)
+                }
+                GridRow {
+                    cueButton(.left, height: height)
+                    cueButton(.right, height: height)
+                }
+                GridRow {
+                    cueButton(.noBall, height: height)
+                    cueButton(.whiteBall, height: height)
+                }
+            }
+        }
+        .frame(maxWidth: maxWidth)
+    }
+
+    private func cueButton(_ cue: Cue, height: CGFloat) -> some View {
         CueButton(cue: cue) { press(cue) }
-            .frame(height: buttonHeight)
+            .frame(height: height)
     }
 
     private func press(_ cue: Cue) {
         player.play(cue)  // first: nothing may delay the sound
+        game.press(cue)  // silent; the next frame shows it
         tapCount += 1
     }
 }
@@ -114,28 +135,29 @@ struct CueButton: View {
     }
 }
 
-/// The visible glyph of a cue: either a single bold SF Symbol or a single text label.
-/// Colour (white) and shadow come from `CueGlassButtonStyle`.
+/// The visible glyph of a cue: either a single SF Symbol or a single text label, small and
+/// muted. The size does not follow Dynamic Type. The shadow comes from `CueGlassButtonStyle`.
 struct CueFace: View {
     let display: CueDisplay
 
     var body: some View {
-        switch display {
-        case .symbol(let name, let size):
-            Image(systemName: name)
-                .font(.system(size: size, weight: .bold))
-        case .text(let text):
-            Text(text)
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .minimumScaleFactor(0.5)
-                .lineLimit(1)
+        Group {
+            switch display {
+            case .symbol(let name, let size):
+                Image(systemName: name)
+                    .font(.system(size: size, weight: .semibold))
+            case .text(let text, let size):
+                Text(text)
+                    .font(.system(size: size, weight: .semibold, design: .rounded))
+            }
         }
+        .foregroundStyle(.white.opacity(0.6))
     }
 }
 
 /// Monochrome Liquid Glass look only; it does not trigger playback (see `CueButton`).
 /// Untinted glass over pure black has nothing to refract and almost disappears, so the
-/// glass gets a faint white tint and a thin white hairline: grey panels, white glyphs, no hue.
+/// glass gets a faint white tint and a thin white hairline: grey panels, no hue.
 struct CueGlassButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 28
 

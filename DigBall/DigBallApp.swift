@@ -6,6 +6,7 @@ struct DigBallApp: App {
     @Environment(\.scenePhase) private var scenePhase
     private let isUITesting: Bool
     private let systemEngine: SystemSpeechEngine?  // nil when silent
+    private let game: MiniGameModel
 
     @MainActor
     init() {
@@ -22,11 +23,12 @@ struct DigBallApp: App {
         let engine: SpeechEngine
         if let system { engine = system } else { engine = SilentSpeechEngine() }
         _player = StateObject(wrappedValue: CuePlayer(engine: engine))
+        game = MiniGameModel(isStill: silent)
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView(player: player, showsLastSpoken: isUITesting)
+            ContentView(player: player, game: game, showsLastSpoken: isUITesting)
                 // Audio setup starts once the UI exists; it is idempotent and does its
                 // blocking part off the main thread.
                 .onAppear { systemEngine?.prepare() }

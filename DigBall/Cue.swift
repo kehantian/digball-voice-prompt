@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// What a cue button shows on screen. Kept separate from `spokenText`, so the
-/// visible glyph and the pronunciation can change independently.
+/// What a cue button shows on screen, at the given point size. Kept separate from `spokenText`,
+/// so the visible glyph and the pronunciation can change independently.
 enum CueDisplay: Equatable {
-    /// Text label only, 40 pt bold rounded.
-    case text(String)
-    /// SF Symbol only (no text label), bold at the given point size.
+    /// Text label only.
+    case text(String, size: CGFloat)
+    /// SF Symbol only (no text label).
     case symbol(String, size: CGFloat)
 }
 
@@ -25,14 +25,15 @@ enum Cue: String, CaseIterable {
         }
     }
 
-    /// Visible content of the button.
+    /// Visible content of the button: tiny on purpose, like the print on the keys of a handheld,
+    /// so that nobody looking on takes it for a cue. The character needs a little more to be legible.
     var display: CueDisplay {
         switch self {
-        case .justRight: return .symbol("arrow.up", size: 44)
-        case .left: return .symbol("arrow.left", size: 44)
-        case .right: return .symbol("arrow.right", size: 44)
-        case .noBall: return .text("空")
-        case .whiteBall: return .symbol("circle.fill", size: 44)
+        case .justRight: return .symbol("arrow.up", size: 12)
+        case .left: return .symbol("arrow.left", size: 12)
+        case .right: return .symbol("arrow.right", size: 12)
+        case .noBall: return .text("空", size: 15)
+        case .whiteBall: return .symbol("circle.fill", size: 12)
         }
     }
 
